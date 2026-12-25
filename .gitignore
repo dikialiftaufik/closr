@@ -1,0 +1,42 @@
+# Daftar file yang TIDAK ikut diunggah ke repositori (penyimpanan kode bersama).
+
+# Rahasia
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Data sensitif: foto nota asli, mutasi bank, hasil ekspor
+/data/
+/uploads/
+/exports/
+/private/
+/tests/fixtures/private/
+*.dump
+*.sql.gz
+
+# Dokumentasi internal / spesifikasi proyek
+/docs/
+
+# Dependency
+node_modules/
+.pnpm-store/
+
+# Build
+.next/
+out/
+dist/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+
+# Platform
+.vercel/
+supabase/.temp/
+supabase/.branches/
+
+# Log dan file sistem
+*.log
+.DS_Store
+Thumbs.db
