@@ -109,9 +109,15 @@ export const TELEGRAM_BOT_COMMANDS = [
   { command: "close", description: "Cek status tutup buku (Tim Keuangan)" },
 ] as const;
 
+function extractTelegramBotId(botToken: string): string | null {
+  const match = /^(\d+):/.exec(botToken.trim());
+  return match?.[1] ?? null;
+}
+
 export class TelegramChannelAdapter implements ChannelAdapter {
   readonly channel = "telegram" as const;
   private readonly botToken: string;
+  private readonly botId: string | null;
   private readonly webhookSecret?: string;
   private readonly fetchFn: typeof fetch;
 
@@ -122,6 +128,7 @@ export class TelegramChannelAdapter implements ChannelAdapter {
   }) {
     const env = options?.botToken ? null : getTelegramEnv();
     this.botToken = options?.botToken ?? env!.TELEGRAM_BOT_TOKEN;
+    this.botId = extractTelegramBotId(this.botToken);
     this.webhookSecret = options?.webhookSecret ?? env?.TELEGRAM_WEBHOOK_SECRET;
     this.fetchFn = options?.fetchFn ?? fetch;
   }
@@ -144,9 +151,10 @@ export class TelegramChannelAdapter implements ChannelAdapter {
 
     const senderId = String(msg.from?.id ?? msg.chat.id);
     const chatId = String(msg.chat.id);
-    const providerMessageId = `tg:${chatId}:${msg.message_id}`;
+    const idPrefix = this.botId ? `tg:${this.botId}:${chatId}` : `tg:${chatId}`;
+    const providerMessageId = `${idPrefix}:${msg.message_id}`;
     const replyToProviderMessageId = msg.reply_to_message
-      ? `tg:${chatId}:${msg.reply_to_message.message_id}`
+      ? `${idPrefix}:${msg.reply_to_message.message_id}`
       : undefined;
     const receivedAt = new Date(msg.date * 1000).toISOString();
 

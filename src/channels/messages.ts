@@ -20,12 +20,6 @@ const STAFF_SAFE_STATUS_LABELS: Record<ReceiptStatus, string> = {
   failed: "⚠️ Belum berhasil kebaca",
 };
 
-export function extractFirstName(fullName?: string | null): string {
-  const trimmed = (fullName ?? "").trim();
-  if (!trimmed) return "";
-  return trimmed.split(/\s+/)[0] ?? "";
-}
-
 function formatCostCenterBullets(
   items: BotCostCenterItem[],
   assignedCostCenterId?: string | null,
@@ -34,7 +28,7 @@ function formatCostCenterBullets(
     const kind = cc.type === "villa" ? "Vila" : "Trip";
     const isAssigned =
       Boolean(assignedCostCenterId) && cc.id === assignedCostCenterId;
-    const suffix = isAssigned ? " · penugasan aktifmu" : "";
+    const suffix = isAssigned ? " · penugasan aktif" : "";
     return `• ${cc.code} — ${cc.name} (${kind}${suffix})`;
   });
 }
@@ -51,16 +45,13 @@ function formatQuickCodeHint(items?: BotCostCenterItem[]): string {
 export const BOT_MESSAGES = {
   /**
    * Pesan sambutan pertama (/start atau sapaan perdana UU PDP).
-   * Langsung menampilkan kode trip/vila aktif agar pengguna baru tidak bingung saat mengisi caption.
+   * Netral tanpa menyebut nama staf, langsung menampilkan kode trip/vila aktif agar tidak bingung.
    */
   welcome: (input?: {
-    staffName?: string | null;
     activeCostCenters?: BotCostCenterItem[];
     assignedCostCenterId?: string | null;
     includePrivacyNotice?: boolean;
   }) => {
-    const firstName = extractFirstName(input?.staffName);
-    const greeting = firstName ? `Halo ${firstName}! 👋` : "Halo! 👋";
     const activeList = input?.activeCostCenters ?? [];
     const assigned = activeList.find(
       (cc) =>
@@ -69,7 +60,7 @@ export const BOT_MESSAGES = {
     );
 
     const lines: string[] = [
-      `${greeting} Saya asisten pencatatan nota Closr yang siap bantu nyatet pengeluaran operasionalmu biar nggak tercecer.`,
+      "Halo! 👋 Saya asisten pencatatan nota Closr yang siap bantu nyatet pengeluaran operasional biar nggak tercecer.",
       "",
       "Kamu bisa langsung kirim foto nota, file PDF, voice note, atau ketik pengeluaranmu ke chat ini ya.",
     ];
@@ -79,15 +70,20 @@ export const BOT_MESSAGES = {
       lines.push(
         "",
         "📍 Trip/vila yang lagi aktif sekarang:",
-        ...formatCostCenterBullets(activeList.slice(0, 6), input?.assignedCostCenterId),
+        ...formatCostCenterBullets(
+          activeList.slice(0, 6),
+          input?.assignedCostCenterId,
+        ),
       );
       if (activeList.length > 6) {
-        lines.push(`…dan ${activeList.length - 6} lainnya (ketik /trip untuk daftar lengkap).`);
+        lines.push(
+          `…dan ${activeList.length - 6} lainnya (ketik /trip untuk daftar lengkap).`,
+        );
       }
       lines.push(
         "",
         assigned
-          ? `Tulis kodenya di caption ya (contoh: ${sampleCode}). Kalau nggak ditulis, otomatis masuk ke penugasan aktifmu (${assigned.code}).`
+          ? `Tulis kodenya di caption ya (contoh: ${sampleCode}). Kalau nggak ditulis, otomatis masuk ke penugasan aktif (${assigned.code}).`
           : `Tulis salah satu kodenya di caption ya (contoh: ${sampleCode}) biar langsung tepat masuknya.`,
       );
     } else {
@@ -110,17 +106,11 @@ export const BOT_MESSAGES = {
 
   /**
    * Menu bantuan terkategorisasi (/help).
-   * Sengaja berbeda dari /start (onboarding) dan /tips (cara foto/rekam) agar tidak repetitif,
-   * serta tidak menampilkan /start di dalam daftar perintah.
+   * Berbeda dari /start dan /tips, tanpa menyebut nama staf dan tanpa /start di daftar menu.
    */
-  helpMenu: (input?: { staffName?: string | null }) => {
-    const firstName = extractFirstName(input?.staffName);
-    const opener = firstName
-      ? `Ada yang bisa dibantu, ${firstName}? Ini daftar menu yang bisa kamu pakai:`
-      : "Ada yang bisa dibantu? Ini daftar menu yang bisa kamu pakai:";
-
-    return [
-      opener,
+  helpMenu: () =>
+    [
+      "Ada yang bisa dibantu? Ini daftar menu yang bisa dipakai:",
       "",
       "📝 Catat Pengeluaran",
       "• Kirim foto nota, PDF, atau voice note langsung ke chat ini",
@@ -140,8 +130,7 @@ export const BOT_MESSAGES = {
       "• /tips — tips biar nota langsung kebaca akurat",
       "",
       "Kalau ada kendala atau butuh bantuan tim langsung, tinggal hubungi admin keuangan ya.",
-    ].join("\n");
-  },
+    ].join("\n"),
 
   /**
    * Tips praktis pengambilan bukti (/tips). Fokus pada kualitas bukti, bukan mengulang daftar menu.
@@ -164,32 +153,21 @@ export const BOT_MESSAGES = {
     "Karena tanpa foto nota fisik, catatannya bakal otomatis masuk antrean pengecekan tim keuangan ya.",
   ].join("\n"),
 
-  casualGreeting: (staffName?: string | null) => {
-    const firstName = extractFirstName(staffName);
-    const hi = firstName ? `Halo ${firstName}! 👋` : "Halo! 👋";
-    return `${hi} Ada nota yang mau dicatat hari ini? Langsung kirim foto, PDF, atau voice note ke sini ya. Ketik /help kalau butuh daftar menu.`;
-  },
+  casualGreeting: () =>
+    "Halo! 👋 Ada nota yang mau dicatat hari ini? Langsung kirim foto, PDF, atau voice note ke sini ya. Ketik /help kalau butuh daftar menu.",
 
-  casualThanks: (staffName?: string | null) => {
-    const firstName = extractFirstName(staffName);
-    const namePart = firstName ? `, ${firstName}` : "";
-    return `Sama-sama${namePart}! Kabari aja kapan pun ada nota baru yang mau dicatat ya 😊`;
-  },
+  casualThanks: () =>
+    "Sama-sama! Kabari aja kapan pun ada nota baru yang mau dicatat ya 😊",
 
   unknownCommand: (command: string) =>
     `Hmm, perintah ${command} belum saya kenal nih. Coba ketik /help untuk lihat daftar menu yang tersedia ya.`,
 
-  fallbackUnknown: (staffName?: string | null) => {
-    const firstName = extractFirstName(staffName);
-    const lead = firstName
-      ? `Maaf ${firstName}, saya belum nangkep maksud pesan barusan nih.`
-      : "Maaf, saya belum nangkep maksud pesan barusan nih.";
-    return [
-      lead,
+  fallbackUnknown: () =>
+    [
+      "Maaf, saya belum nangkep maksud pesan barusan nih.",
       "Kalau mau catat pengeluaran, langsung kirim foto/PDF/voice note, atau ketik pakai format /voice (contoh: /voice Parkir 25rb BALI-012).",
       "Ketik /help untuk lihat semua menu, atau hubungi admin keuangan kalau butuh bantuan langsung ya.",
-    ].join("\n");
-  },
+    ].join("\n"),
 
   activeCostCenters: (
     items: BotCostCenterItem[],
@@ -227,7 +205,6 @@ export const BOT_MESSAGES = {
   },
 
   staffSummary: (input: {
-    firstName?: string;
     monthLabel: string;
     totalCount: number;
     recordedCount: number;
@@ -236,9 +213,8 @@ export const BOT_MESSAGES = {
     clarificationCount: number;
     orgReviewQueueCount?: number;
   }) => {
-    const namePart = input.firstName ? ` ${input.firstName}` : "";
     if (input.totalCount === 0 && input.orgReviewQueueCount === undefined) {
-      return `Belum ada nota yang kamu kirim di ${input.monthLabel}, nih${namePart ? `${namePart}` : ""}. Langsung kirim foto, PDF, atau voice note kapan aja ya!`;
+      return `Belum ada nota yang masuk di ${input.monthLabel} nih. Langsung kirim foto, PDF, atau voice note kapan aja ya!`;
     }
 
     const lines = [
@@ -329,16 +305,13 @@ export const BOT_MESSAGES = {
 
   financeDashboardOnly: (input: {
     command: "/invoice" | "/report" | "/close";
-    staffName?: string | null;
   }) => {
-    const firstName = extractFirstName(input.staffName);
-    const greet = firstName ? `Halo ${firstName}, ` : "";
     const topicMap: Record<"/invoice" | "/report" | "/close", string> = {
       "/invoice": "pengelolaan & unduh PDF invoice",
       "/report": "laporan keuangan & ekspor Excel",
       "/close": "daftar periksa & tutup periode bulanan",
     };
-    return `${greet}${topicMap[input.command]} khusus diakses tim keuangan & pemilik usaha lewat dashboard web Closr ya.\n\nKalau mau cek nota operasionalmu sendiri, ketik /status atau /summary.`;
+    return `Untuk ${topicMap[input.command]}, aksesnya khusus tim keuangan & pemilik usaha lewat dashboard web Closr ya.\n\nKalau mau cek nota operasionalmu sendiri, ketik /status atau /summary.`;
   },
 
   unregisteredSender:

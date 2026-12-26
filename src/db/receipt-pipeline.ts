@@ -16,11 +16,7 @@ import {
   buildTextExpensePromptV1,
 } from "@/ai/prompts";
 import type { Extraction } from "@/ai/schemas";
-import {
-  BOT_MESSAGES,
-  extractFirstName,
-  type BotCostCenterItem,
-} from "@/channels/messages";
+import { BOT_MESSAGES, type BotCostCenterItem } from "@/channels/messages";
 import type { ChannelAdapter, IncomingMessage } from "@/channels/types";
 import { runAuditForReceipt } from "@/db/audit-service";
 import { uploadReceiptFile } from "@/db/storage";
@@ -714,7 +710,6 @@ async function handleTextClarification(
     await deps.adapter.sendText(
       incoming.chatId,
       BOT_MESSAGES.welcome({
-        staffName: staff.name,
         activeCostCenters,
         assignedCostCenterId: staff.active_cost_center_id,
         includePrivacyNotice: true,
@@ -727,7 +722,7 @@ async function handleTextClarification(
   if (cmd === "/help") {
     await deps.adapter.sendText(
       incoming.chatId,
-      BOT_MESSAGES.helpMenu({ staffName: staff.name }),
+      BOT_MESSAGES.helpMenu(),
       incoming.providerMessageId,
     );
     return { status: "first_greeting_only" };
@@ -852,7 +847,6 @@ async function handleTextClarification(
     await deps.adapter.sendText(
       incoming.chatId,
       BOT_MESSAGES.staffSummary({
-        firstName: extractFirstName(staff.name),
         monthLabel,
         totalCount: scoped.length,
         recordedCount,
@@ -876,10 +870,7 @@ async function handleTextClarification(
     if (!linkedMember) {
       await deps.adapter.sendText(
         incoming.chatId,
-        BOT_MESSAGES.financeDashboardOnly({
-          command: cmd,
-          staffName: staff.name,
-        }),
+        BOT_MESSAGES.financeDashboardOnly({ command: cmd }),
         incoming.providerMessageId,
       );
       return { status: "first_greeting_only" };
@@ -1110,7 +1101,7 @@ async function handleTextClarification(
     if (CASUAL_GREETING_PATTERN.test(text)) {
       await deps.adapter.sendText(
         incoming.chatId,
-        BOT_MESSAGES.casualGreeting(staff.name),
+        BOT_MESSAGES.casualGreeting(),
         incoming.providerMessageId,
       );
       return { status: "first_greeting_only" };
@@ -1118,14 +1109,14 @@ async function handleTextClarification(
     if (CASUAL_THANKS_PATTERN.test(text)) {
       await deps.adapter.sendText(
         incoming.chatId,
-        BOT_MESSAGES.casualThanks(staff.name),
+        BOT_MESSAGES.casualThanks(),
         incoming.providerMessageId,
       );
       return { status: "first_greeting_only" };
     }
     await deps.adapter.sendText(
       incoming.chatId,
-      BOT_MESSAGES.fallbackUnknown(staff.name),
+      BOT_MESSAGES.fallbackUnknown(),
       incoming.providerMessageId,
     );
     return { status: "first_greeting_only" };
@@ -1361,7 +1352,6 @@ export async function processIncomingMessage(
       await deps.adapter.sendText(
         incoming.chatId,
         BOT_MESSAGES.welcome({
-          staffName: staff.name,
           activeCostCenters,
           assignedCostCenterId: staff.active_cost_center_id,
           includePrivacyNotice: true,

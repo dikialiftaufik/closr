@@ -752,10 +752,11 @@ describe("M2 intake pipeline integration", () => {
       adapter,
     };
 
-    // 1. /start: sapaan hangat personal + tampilkan kode trip aktif, TANPA daftar /start
+    // 1. /start: sapaan hangat netral (tanpa nama staf) + tampilkan kode trip aktif, TANPA daftar /start
     await processIncomingMessage(deps, createTextIncoming(201, "/start"));
     const startReply = sentReplies[0]?.text ?? "";
-    expect(startReply).toContain("Halo Made!");
+    expect(startReply).toContain("Halo! 👋");
+    expect(startReply).not.toContain("Made");
     expect(startReply).toContain("BALI-012");
     expect(startReply).not.toContain("/start");
     expect(startReply).toContain("/help");
@@ -800,13 +801,15 @@ describe("M2 intake pipeline integration", () => {
     await processIncomingMessage(deps, createTextIncoming(209, "/close"));
     expect(sentReplies[8]?.text).toContain("dashboard web Closr");
 
-    // 6. Sapaan santai & ucapan terima kasih tidak membuang pesan onboarding panjang
+    // 6. Sapaan santai & ucapan terima kasih tidak membuang pesan onboarding panjang dan tidak menyebut nama staf
     await processIncomingMessage(deps, createTextIncoming(210, "Halo"));
-    expect(sentReplies[9]?.text).toContain("Halo Made!");
+    expect(sentReplies[9]?.text).toContain("Halo! 👋");
+    expect(sentReplies[9]?.text).not.toContain("Made");
     expect(sentReplies[9]?.text).not.toBe(startReply);
 
     await processIncomingMessage(deps, createTextIncoming(211, "Makasih"));
     expect(sentReplies[10]?.text).toContain("Sama-sama");
+    expect(sentReplies[10]?.text).not.toContain("Made");
 
     // 7. Jika nomor pengirim juga terdaftar di members (Owner/Finance), /invoice, /report, /close memberi ringkasan live
     db.tables.members.push({

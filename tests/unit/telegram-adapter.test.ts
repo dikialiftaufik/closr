@@ -208,6 +208,35 @@ describe("TelegramChannelAdapter", () => {
       });
     });
 
+    it("namespaces providerMessageId by bot ID so switching bots does not collide on message_id=1", () => {
+      const botA = new TelegramChannelAdapter({
+        botToken: "111111:secret-a",
+        webhookSecret: "sec",
+      });
+      const botB = new TelegramChannelAdapter({
+        botToken: "222222:secret-b",
+        webhookSecret: "sec",
+      });
+
+      const payload = {
+        update_id: 2001,
+        message: {
+          message_id: 1,
+          date: 1766448000,
+          from: { id: 9001, is_bot: false },
+          chat: { id: 9001 },
+          text: "/start",
+        },
+      };
+
+      const msgA = botA.parseIncoming(payload);
+      const msgB = botB.parseIncoming(payload);
+
+      expect(msgA?.providerMessageId).toBe("tg:111111:9001:1");
+      expect(msgB?.providerMessageId).toBe("tg:222222:9001:1");
+      expect(msgA?.providerMessageId).not.toBe(msgB?.providerMessageId);
+    });
+
     it("ignores messages sent by bots", () => {
       const adapter = createAdapter();
       const parsed = adapter.parseIncoming({
