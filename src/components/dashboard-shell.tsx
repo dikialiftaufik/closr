@@ -1,7 +1,10 @@
 import Link from "next/link";
 import {
+  ArrowLeftRight,
   Building2,
+  CheckSquare,
   ClipboardCheck,
+  FileSpreadsheet,
   History,
   LayoutDashboard,
   LogOut,
@@ -18,7 +21,15 @@ const ROLE_LABELS = {
   finance: "Admin Keuangan",
 } as const;
 
-type NavKey = "home" | "review" | "receipts" | "budgets" | "audit";
+type NavKey =
+  | "home"
+  | "review"
+  | "receipts"
+  | "budgets"
+  | "invoices"
+  | "reconciliation"
+  | "closing"
+  | "audit";
 
 const NAV_ITEMS: Array<{
   key: NavKey;
@@ -30,6 +41,9 @@ const NAV_ITEMS: Array<{
   { key: "review", href: "/review", label: "Antrean", Icon: ClipboardCheck },
   { key: "receipts", href: "/receipts", label: "Daftar Nota", Icon: ReceiptText },
   { key: "budgets", href: "/budgets", label: "Anggaran", Icon: Wallet },
+  { key: "invoices", href: "/invoices", label: "Pendapatan", Icon: FileSpreadsheet },
+  { key: "reconciliation", href: "/reconciliation", label: "Rekonsiliasi", Icon: ArrowLeftRight },
+  { key: "closing", href: "/closing", label: "Tutup Buku", Icon: CheckSquare },
   { key: "audit", href: "/audit", label: "Jejak Audit", Icon: History },
 ];
 

@@ -70,3 +70,43 @@ export interface ReceiptSummaryRow {
   cost_centers: { code: string; name: string } | null;
   vendors: { name: string } | null;
 }
+
+export type InvoiceType = "dp" | "settlement" | "addon";
+export type InvoiceStatus = "draft" | "approved" | "sent";
+
+export interface InvoiceRow {
+  id: string;
+  org_id: string;
+  cost_center_id: string;
+  type: InvoiceType;
+  client_name: string;
+  amount: number;
+  issued_date: string;
+  status: InvoiceStatus;
+  notes: string | null;
+  created_at: string;
+  cost_centers?: { code: string; name: string } | null;
+}
+
+export interface BankTransactionRow {
+  id: string;
+  org_id: string;
+  txn_date: string;
+  description: string;
+  debit: number;
+  credit: number;
+  balance: number | null;
+  import_batch: string;
+  created_at: string;
+}
+
+export interface MatchRow {
+  id: string;
+  org_id: string;
+  bank_transaction_id: string;
+  receipt_id: string | null;
+  invoice_id: string | null;
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+  created_at: string;
+}

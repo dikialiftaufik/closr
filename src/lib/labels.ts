@@ -12,6 +12,28 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   escalate_stale_clarification: "Eskalasi otomatis (>24 jam)",
   create_budget: "Tambah anggaran",
   update_budget: "Ubah nominal anggaran",
+  create_invoice: "Catat invoice",
+  approve_invoice: "Setujui invoice",
+  send_invoice: "Tandai invoice terkirim",
+  import_bank_csv: "Impor mutasi CSV",
+  confirm_reconciliation_match: "Konfirmasi pasangan rekonsiliasi",
+  unmatch_reconciliation: "Batalkan pasangan rekonsiliasi",
+  mark_receipt_cash: "Tandai nota sebagai tunai",
+};
+
+export const INVOICE_TYPE_LABELS: Record<"dp" | "settlement" | "addon", string> = {
+  dp: "DP (Uang Muka)",
+  settlement: "Pelunasan",
+  addon: "Add-on / Tambahan",
+};
+
+export const INVOICE_STATUS_LABELS: Record<
+  "draft" | "approved" | "sent",
+  string
+> = {
+  draft: "Draf",
+  approved: "Disetujui",
+  sent: "Terkirim",
 };
 
 export const PAYMENT_METHOD_LABELS: Record<
