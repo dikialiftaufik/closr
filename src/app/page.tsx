@@ -110,7 +110,7 @@ export default async function HomePage() {
             Ringkasan
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Data terisolasi khusus untuk {organization.name} melalui Row Level Security.
+            Pantau nota masuk, tingkat risiko, dan anggaran {organization.name}.
           </p>
         </div>
 
@@ -127,7 +127,7 @@ export default async function HomePage() {
               {receipts.length}
             </p>
             <p className="mt-1 text-xs text-slate-600">
-              Merah {redCount} · Kuning {yellowCount} · Hijau {greenCount}
+              Risiko Tinggi {redCount} · Perlu Cek {yellowCount} · Aman {greenCount}
             </p>
           </div>
 
@@ -161,7 +161,7 @@ export default async function HomePage() {
             <p className="mt-2 text-2xl font-semibold tabular-nums text-foreground">
               {staffRes.count ?? 0}
             </p>
-            <p className="mt-1 text-xs text-slate-600">Nomor WhatsApp terdaftar</p>
+            <p className="mt-1 text-xs text-slate-600">Akun chat terdaftar</p>
           </div>
         </section>
 
@@ -177,7 +177,7 @@ export default async function HomePage() {
 
           {receipts.length === 0 ? (
             <div className="px-5 py-10 text-center text-sm text-slate-600">
-              Belum ada nota. Kirim foto pertama lewat WhatsApp.
+              Belum ada nota masuk. Kirim foto nota pertama lewat chat.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -187,7 +187,7 @@ export default async function HomePage() {
                     <th className="px-5 py-3">Tanggal</th>
                     <th className="px-5 py-3">Vendor</th>
                     <th className="px-5 py-3">Trip / Vila</th>
-                    <th className="px-5 py-3">Bendera</th>
+                    <th className="px-5 py-3">Tingkat Risiko</th>
                     <th className="px-5 py-3">Status</th>
                     <th className="px-5 py-3 text-right">Total</th>
                   </tr>

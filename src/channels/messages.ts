@@ -2,23 +2,23 @@ import { formatDateId, formatRupiah } from "@/lib/format";
 
 export const BOT_MESSAGES = {
   firstGreeting:
-    "Halo, ini Closr. Kirim foto nota dengan kode trip/vila di keterangan, contoh: BALI-012. Data di foto akan diproses dan disimpan oleh perusahaan Anda untuk pencatatan keuangan.",
+    "Halo! Ini Closr 👋 Kirim aja foto nota ke sini ya, jangan lupa kasih kode trip/vila di caption (contoh: BALI-012). Info dari fotonya bakal diproses dan disimpan perusahaan buat pencatatan keuangan.",
   unregisteredSender:
-    "Nomor ini belum terdaftar. Hubungi admin perusahaan Anda.",
+    "Nomor atau akun ini belum terdaftar nih. Coba hubungi admin perusahaan ya.",
   notAReceipt:
-    "File ini tidak terlihat seperti nota. Kirim foto nota atau kuitansi.",
+    "Kayaknya ini bukan foto nota deh. Coba kirim foto nota atau kuitansi ya.",
   retakePhoto:
-    "Fotonya belum bisa dibaca. Mohon foto ulang: seluruh nota terlihat, tidak miring, dan cukup terang.",
+    "Fotonya masih belum kebaca nih. Tolong foto ulang ya: pastikan seluruh nota kelihatan, nggak miring, dan cahayanya cukup terang.",
   missingDate:
-    "Nota sudah masuk, tetapi tanggalnya tidak terbaca. Balas dengan tanggal nota, contoh: 23/12.",
+    "Notanya udah masuk, tapi tanggalnya nggak kebaca. Balas chat ini pakai tanggal notanya ya, contoh: 23/12.",
   failedProcessing:
-    "Nota sudah diterima tetapi belum berhasil dibaca. Tim keuangan bisa memprosesnya ulang.",
+    "Notanya udah masuk, tapi belum berhasil kebaca. Tim keuangan nanti bantu proses ulang ya.",
   unsupportedFile:
-    "Format atau ukuran file tidak didukung. Kirim foto JPG, PNG, atau WEBP maksimal 10 MB.",
+    "Format atau ukuran filenya nggak cocok nih. Kirim foto JPG, PNG, atau WEBP maksimal 10 MB ya.",
   costCenterNotFound: (code: string) =>
-    `Kode trip/vila "${code}" tidak ditemukan. Balas dengan kode trip/vila yang aktif.`,
+    `Kode trip/vila "${code}" nggak ketemu. Coba balas pakai kode trip/vila yang aktif ya.`,
   missingCostCenter: (amount: number | null) =>
-    `Nota ${amount !== null ? formatRupiah(amount) : "ini"} untuk trip/vila mana? Balas dengan kodenya.`,
+    `Nota ${amount !== null ? formatRupiah(amount) : "ini"} buat trip/vila yang mana ya? Balas pakai kodenya.`,
   recordedGreen: (input: {
     vendorName: string | null;
     docDate: string | null;
@@ -30,5 +30,5 @@ export const BOT_MESSAGES = {
     return `✅ Tercatat\n${vendor} · ${datePart} · ${formatRupiah(input.totalAmount)}\n${input.costCenterLabel}`;
   },
   heldForReview: (totalAmount: number | null) =>
-    `Nota ${totalAmount !== null ? formatRupiah(totalAmount) : "ini"} sudah diterima dan sedang ditinjau tim keuangan. Tidak perlu dikirim ulang.`,
+    `Nota ${totalAmount !== null ? formatRupiah(totalAmount) : "ini"} udah diterima dan lagi dicek tim keuangan. Nggak usah dikirim ulang ya.`,
 } as const;

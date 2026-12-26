@@ -26,8 +26,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         </div>
 
         <p className="mb-6 text-sm text-slate-600">
-          Masuk dengan akun Admin Keuangan atau Pemilik Usaha Anda. Staf lapangan
-          cukup mengirim foto nota lewat WhatsApp.
+          Masuk pakai akun Admin Keuangan atau Pemilik Usaha. Staf lapangan
+          cukup kirim foto nota lewat chat.
         </p>
 
         <LoginForm nextPath={params.next} />

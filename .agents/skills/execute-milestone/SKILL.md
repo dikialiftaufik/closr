@@ -33,8 +33,9 @@ Hanya baca dokumen yang tercantum pada milestone berjalan (hemat input token) da
    - Semua input eksternal divalidasi dengan Zod.
    - Teks UI & balasan WhatsApp berbahasa Indonesia sesuai `docs/DESIGN.md`.
    - Catat library tambahan atau keputusan baru di `docs/DECISIONS.md`.
-5. **Gerbang Verifikasi Wajib (sebelum menjawab pengguna):**
-   - Jalankan `pnpm check` (lint + typecheck + test + build). Jika gagal, perbaiki seluruh error sampai lolos 100%.
+5. **Gerbang Verifikasi Wajib (satu kali di akhir milestone sebelum commit & push):**
+   - **Tunda semua eksekusi tes (`pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm check`) selama proses implementasi atau perbaikan di dalam milestone.** Jangan menjalankan tes berulang kali di setiap edit.
+   - Jalankan `pnpm check` **satu kali di akhir milestone** tepat sebelum `commit` dan `push`. Jika ada error, perbaiki seluruhnya baru jalankan ulang sampai lolos 100%.
    - Lakukan *self-audit* terhadap tabel **Larangan** di `AGENTS.md`:
      - Tidak ada `UPDATE`/`DELETE` pada `audit_logs`.
      - Tidak ada penghapusan item/nota (gunakan `rejected`).

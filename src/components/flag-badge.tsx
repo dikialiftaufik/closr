@@ -11,17 +11,17 @@ const FLAG_CONFIG: Record<
   }
 > = {
   green: {
-    label: "Hijau",
+    label: "Aman",
     className: "border-success/30 bg-green-50 text-success",
     Icon: CheckCircle2,
   },
   yellow: {
-    label: "Kuning",
+    label: "Perlu Cek",
     className: "border-warning/30 bg-warning-bg text-warning",
     Icon: AlertTriangle,
   },
   red: {
-    label: "Merah",
+    label: "Risiko Tinggi",
     className: "border-danger/30 bg-red-50 text-danger",
     Icon: OctagonAlert,
   },

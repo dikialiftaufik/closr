@@ -43,7 +43,7 @@ Jika dua file bertentangan, berhenti dan tanyakan. Catat keputusan baru di `docs
 1. Kerjakan satu milestone dalam satu waktu (daftar di bawah).
 2. **Gunakan *skills* yang terpasang:** proyek ini dibangun penuh menggunakan AI. Sebelum merancang, menulis kode, menguji, atau meninjau setiap tahap, periksa daftar *skills* yang tersedia (dari total 553 *skills* yang terpasang) dan baca `SKILL.md` yang relevan agar kualitas arsitektur, keamanan, UI/UX, serta pengujian mengikuti praktik terbaik.
 3. Tulis tes untuk aturan audit dan perpindahan status sebelum implementasinya.
-4. Sebelum menyatakan selesai, jalankan `pnpm check` dan tunjukkan hasilnya.
+4. **Tunda tes selama iterasi fitur/perbaikan:** jangan menjalankan `pnpm check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, atau `pnpm build` di tengah-tengah perbaikan atau penambahan fitur. Jalankan `pnpm check` **satu kali per milestone (atau per rangkaian perubahan)** tepat sebelum `commit` dan `push`.
 5. Cek dokumentasi resmi terbaru sebelum memakai API pihak ketiga.
 
 ### Panduan Pemakaian *Skills*
@@ -69,7 +69,7 @@ Jika dua file bertentangan, berhenti dan tanyakan. Catat keputusan baru di `docs
 | Scaffolding, *boilerplate*, data sintetis/*fixtures*, *seed*, *lint*/rapikan | **Hydrogen (`Low`)** | `flash_lite` |
 
 ### Protokol Eksekusi Otomatis (`kerjakan M1`–`M6`)
-Saat pengguna hanya memberi perintah singkat seperti **"kerjakan M1"** (atau M2–M6), agen wajib membaca `.agents/skills/execute-milestone/SKILL.md` dan menjalankan seluruh siklus milestone secara mandiri: baca dokumen relevan → muat 1–2 *skill* → rancang & delegasikan subtugas sesuai tabel model → tulis tes & implementasi → jalankan `pnpm check` sampai lolos 100% → lakukan *self-review* terhadap **Larangan** & **Kriteria terima** → sajikan ringkasan siap tinjau untuk pengguna. Berhenti dan tanyakan **hanya** jika ada pertentangan antar-dokumen atau butuh kredensial/persetujuan eksternal.
+Saat pengguna hanya memberi perintah singkat seperti **"kerjakan M1"** (atau M2–M6), agen wajib membaca `.agents/skills/execute-milestone/SKILL.md` dan menjalankan seluruh siklus milestone secara mandiri: baca dokumen relevan → muat 1–2 *skill* → rancang & delegasikan subtugas sesuai tabel model → tulis tes & implementasi (tunda eksekusi lint/test/build selama iterasi) → lakukan *self-review* terhadap **Larangan** & **Kriteria terima** → jalankan `pnpm check` **satu kali di akhir milestone** tepat sebelum `commit` & `push` → sajikan ringkasan siap tinjau untuk pengguna. Berhenti dan tanyakan **hanya** jika ada pertentangan antar-dokumen atau butuh kredensial/persetujuan eksternal.
 
 ## Milestone (3 hari)
 
