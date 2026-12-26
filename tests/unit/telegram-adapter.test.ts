@@ -110,6 +110,52 @@ describe("TelegramChannelAdapter", () => {
       });
     });
 
+    it("parses a PDF document and .jpeg document with octet-stream fallback", () => {
+      const adapter = createAdapter();
+      const pdfParsed = adapter.parseIncoming({
+        update_id: 10021,
+        message: {
+          message_id: 561,
+          date: 1766448060,
+          from: { id: 9001, is_bot: false },
+          chat: { id: 9001 },
+          caption: "BALI-012",
+          document: {
+            file_id: "doc-pdf-id",
+            file_name: "nota-hotel.pdf",
+            mime_type: "application/pdf",
+            file_size: 245000,
+          },
+        },
+      });
+      expect(pdfParsed).toMatchObject({
+        type: "document",
+        mediaId: "doc-pdf-id",
+        mimeType: "application/pdf",
+      });
+
+      const jpegFallback = adapter.parseIncoming({
+        update_id: 10022,
+        message: {
+          message_id: 562,
+          date: 1766448060,
+          from: { id: 9001, is_bot: false },
+          chat: { id: 9001 },
+          document: {
+            file_id: "doc-jpeg-id",
+            file_name: "nota-bensin.jpeg",
+            mime_type: "application/octet-stream",
+            file_size: 98000,
+          },
+        },
+      });
+      expect(jpegFallback).toMatchObject({
+        type: "image",
+        mediaId: "doc-jpeg-id",
+        mimeType: "image/jpeg",
+      });
+    });
+
     it("parses a voice note message", () => {
       const adapter = createAdapter();
       const parsed = adapter.parseIncoming({

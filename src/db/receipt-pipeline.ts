@@ -14,7 +14,8 @@ import { buildExtractionPromptV1 } from "@/ai/prompts";
 import type { Extraction } from "@/ai/schemas";
 import { BOT_MESSAGES } from "@/channels/messages";
 import type { ChannelAdapter, IncomingMessage } from "@/channels/types";
-import { uploadReceiptImage } from "@/db/storage";
+import { runAuditForReceipt } from "@/db/audit-service";
+import { uploadReceiptFile } from "@/db/storage";
 import {
   extractCostCenterCodeCandidate,
   parseClarificationDate,
@@ -27,6 +28,7 @@ import {
   compressReceiptImage,
   computeImagePhash,
   computeSha256,
+  normalizeMediaMimeType,
   validateMediaFile,
 } from "@/lib/media";
 
@@ -250,16 +252,101 @@ async function findPendingReceiptForStaff(
   return data as PendingReceiptRecord | null;
 }
 
+const COMING_SOON_COMMANDS: Record<string, string> = {
+  "/summary": "ringkasan pengeluaran & daftar periksa",
+  "/invoice": "cek status invoice trip/vila",
+  "/voice": "catat pengeluaran lewat voice note atau teks",
+  "/report": "info laporan & template perusahaan",
+  "/close": "cek status tutup periode bulanan",
+};
+
+function parseSlashCommand(text: string): string | null {
+  const firstToken = text.trim().split(/\s+/)[0] ?? "";
+  if (!firstToken.startsWith("/")) return null;
+  return firstToken.split("@")[0]?.toLowerCase() ?? null;
+}
+
 async function handleTextClarification(
   deps: PipelineDeps,
   staff: StaffRecord,
   incoming: IncomingMessage,
 ): Promise<PipelineResult> {
   const text = (incoming.text ?? "").trim();
-  if (!text || text.startsWith("/start")) {
+  const cmd = parseSlashCommand(text);
+
+  if (!text || cmd === "/start" || cmd === "/help") {
     await deps.adapter.sendText(
       incoming.chatId,
       BOT_MESSAGES.firstGreeting,
+      incoming.providerMessageId,
+    );
+    return { status: "first_greeting_only" };
+  }
+
+  if (cmd === "/tips") {
+    await deps.adapter.sendText(
+      incoming.chatId,
+      BOT_MESSAGES.photoTips,
+      incoming.providerMessageId,
+    );
+    return { status: "first_greeting_only" };
+  }
+
+  if (cmd === "/trip") {
+    const { data: costCenters } = await deps.supabase
+      .from("cost_centers")
+      .select("code, name, type")
+      .eq("org_id", staff.org_id)
+      .eq("is_active", true)
+      .order("code", { ascending: true });
+
+    await deps.adapter.sendText(
+      incoming.chatId,
+      BOT_MESSAGES.activeCostCenters(
+        (costCenters ?? []) as Array<{
+          code: string;
+          name: string;
+          type: "trip" | "villa";
+        }>,
+      ),
+      incoming.providerMessageId,
+    );
+    return { status: "first_greeting_only" };
+  }
+
+  if (cmd === "/status") {
+    const { data: recent } = await deps.supabase
+      .from("receipts")
+      .select("doc_date, total_amount, status")
+      .eq("org_id", staff.org_id)
+      .eq("staff_id", staff.id)
+      .order("created_at", { ascending: false })
+      .limit(5);
+
+    const mapped = (
+      (recent ?? []) as Array<{
+        doc_date: string | null;
+        total_amount: number | null;
+        status: ReceiptStatus;
+      }>
+    ).map((r) => ({
+      docDate: r.doc_date,
+      totalAmount: r.total_amount !== null ? Number(r.total_amount) : null,
+      status: r.status,
+    }));
+
+    await deps.adapter.sendText(
+      incoming.chatId,
+      BOT_MESSAGES.recentReceiptStatus(mapped),
+      incoming.providerMessageId,
+    );
+    return { status: "first_greeting_only" };
+  }
+
+  if (cmd && COMING_SOON_COMMANDS[cmd]) {
+    await deps.adapter.sendText(
+      incoming.chatId,
+      BOT_MESSAGES.comingSoon(cmd, COMING_SOON_COMMANDS[cmd]),
       incoming.providerMessageId,
     );
     return { status: "first_greeting_only" };
@@ -336,37 +423,50 @@ async function handleTextClarification(
     return { status: "clarified", receiptId: pending.id };
   }
 
-  let nextStatus: ReceiptStatus = pending.status;
-  let nextFlag = pending.flag;
+  // Simpan perubahan klarifikasi terlebih dahulu agar mesin audit membaca nilai terbaru
+  const { error: preUpdateError } = await deps.supabase
+    .from("receipts")
+    .update({
+      doc_date: nextDocDate,
+      cost_center_id: nextCostCenterId,
+    })
+    .eq("org_id", staff.org_id)
+    .eq("id", pending.id);
 
-  if (
-    pending.total_amount !== null &&
-    nextDocDate !== null &&
-    nextCostCenterId !== null
-  ) {
-    const hasEdits = pending.extraction?.quality.has_visible_edits ?? false;
-    if (hasEdits) {
-      nextStatus = transitionReceiptStatus(pending.status, "flag_for_review");
-      nextFlag = "red";
-    } else {
-      nextStatus = transitionReceiptStatus(pending.status, "auto_record");
-      nextFlag = "green";
-    }
+  if (preUpdateError) {
+    throw new Error(
+      `Gagal memperbarui klarifikasi nota: ${preUpdateError.message}`,
+    );
+  }
+
+  const auditResult = await runAuditForReceipt(
+    deps.supabase,
+    staff.org_id,
+    pending.id,
+    { persistFindings: true },
+  );
+
+  let nextStatus: ReceiptStatus = pending.status;
+  const nextFlag = auditResult.flag;
+
+  if (auditResult.suggestedStatus === "auto_recorded") {
+    nextStatus = transitionReceiptStatus(pending.status, "auto_record");
+  } else if (auditResult.suggestedStatus === "needs_review") {
+    nextStatus = transitionReceiptStatus(pending.status, "flag_for_review");
   }
 
   const { error: updateError } = await deps.supabase
     .from("receipts")
     .update({
-      doc_date: nextDocDate,
-      cost_center_id: nextCostCenterId,
       status: nextStatus,
       flag: nextFlag,
+      duplicate_of: auditResult.duplicateOf,
     })
     .eq("org_id", staff.org_id)
     .eq("id", pending.id);
 
   if (updateError) {
-    throw new Error(`Gagal memperbarui klarifikasi nota: ${updateError.message}`);
+    throw new Error(`Gagal memperbarui status klarifikasi nota: ${updateError.message}`);
   }
 
   await insertAuditLog(deps.supabase, {
@@ -500,7 +600,10 @@ export async function processIncomingMessage(
     return res;
   }
 
-  if (incoming.type !== "image" || !incoming.mediaId) {
+  if (
+    (incoming.type !== "image" && incoming.type !== "document") ||
+    !incoming.mediaId
+  ) {
     await deps.adapter.sendText(
       incoming.chatId,
       BOT_MESSAGES.unsupportedFile,
@@ -510,7 +613,14 @@ export async function processIncomingMessage(
   }
 
   const media = await deps.adapter.downloadMedia(incoming.mediaId);
-  const validation = validateMediaFile(media.mimeType, media.sizeBytes);
+  const normalizedMime = normalizeMediaMimeType(
+    media.mimeType && media.mimeType !== "application/octet-stream"
+      ? media.mimeType
+      : (incoming.mimeType ?? media.mimeType),
+  );
+  const validation = validateMediaFile(normalizedMime, media.sizeBytes, {
+    allowPdf: true,
+  });
   if (!validation.ok) {
     await deps.adapter.sendText(
       incoming.chatId,
@@ -569,14 +679,19 @@ export async function processIncomingMessage(
       .eq("id", receiptId);
   }
 
+  const isPdf = normalizedMime === "application/pdf";
   const fileSha256 = computeSha256(media.buffer);
-  const compressedBuffer = await compressReceiptImage(media.buffer);
-  const imagePhash = await computeImagePhash(compressedBuffer);
-  const filePath = await uploadReceiptImage(
+  const extractionBuffer = isPdf
+    ? media.buffer
+    : await compressReceiptImage(media.buffer);
+  const extractionMimeType = isPdf ? "application/pdf" : "image/jpeg";
+  const imagePhash = isPdf ? null : await computeImagePhash(extractionBuffer);
+  const filePath = await uploadReceiptFile(
     deps.supabase,
     staff.org_id,
     receiptId,
-    compressedBuffer,
+    extractionBuffer,
+    extractionMimeType,
   );
 
   await deps.supabase
@@ -594,8 +709,8 @@ export async function processIncomingMessage(
 
   try {
     extractionResult = await runExtract({
-      buffer: compressedBuffer,
-      mimeType: "image/jpeg",
+      buffer: extractionBuffer,
+      mimeType: extractionMimeType,
       caption: incoming.caption,
       prompt: buildExtractionPromptV1(incoming.caption),
     });
@@ -751,58 +866,7 @@ export async function processIncomingMessage(
     }
   }
 
-  let finalStatus: ReceiptStatus;
-  let finalFlag: "green" | "yellow" | "red";
-  let replyText: string;
-
-  if (!costCenterId) {
-    finalStatus = transitionReceiptStatus(currentStatus, "request_clarification");
-    finalFlag = "yellow";
-    replyText = BOT_MESSAGES.missingCostCenter(ext.total_amount);
-
-    await deps.supabase.from("audit_findings").insert({
-      org_id: staff.org_id,
-      receipt_id: receiptId,
-      rule_id: "Q-09",
-      severity: "yellow",
-      message: "Kode trip/vila belum diketahui",
-      evidence: {},
-      can_staff_clarify: true,
-    });
-  } else if (!ext.doc_date) {
-    finalStatus = transitionReceiptStatus(currentStatus, "request_clarification");
-    finalFlag = "yellow";
-    replyText = BOT_MESSAGES.missingDate;
-
-    await deps.supabase.from("audit_findings").insert({
-      org_id: staff.org_id,
-      receipt_id: receiptId,
-      rule_id: "Q-04",
-      severity: "yellow",
-      message: "Tanggal nota tidak terbaca",
-      evidence: {},
-      can_staff_clarify: true,
-    });
-  } else if (ext.quality.has_visible_edits || ext.confidence < 0.75) {
-    finalStatus = transitionReceiptStatus(currentStatus, "flag_for_review");
-    finalFlag = ext.quality.has_visible_edits ? "red" : "yellow";
-    replyText = BOT_MESSAGES.heldForReview(ext.total_amount);
-  } else {
-    finalStatus = transitionReceiptStatus(currentStatus, "auto_record");
-    finalFlag = "green";
-    const ccLabel = await getCostCenterLabel(
-      deps.supabase,
-      staff.org_id,
-      costCenterId,
-    );
-    replyText = BOT_MESSAGES.recordedGreen({
-      vendorName: ext.vendor_name,
-      docDate: ext.doc_date,
-      totalAmount: ext.total_amount,
-      costCenterLabel: ccLabel,
-    });
-  }
-
+  // Simpan hasil ekstraksi ke nota sebelum menjalankan mesin audit deterministik
   await deps.supabase
     .from("receipts")
     .update({
@@ -815,8 +879,56 @@ export async function processIncomingMessage(
       payment_method: mapPaymentMethod(ext.payment_method),
       extraction: extractionPayload,
       confidence: ext.confidence,
+    })
+    .eq("org_id", staff.org_id)
+    .eq("id", receiptId);
+
+  const auditResult = await runAuditForReceipt(
+    deps.supabase,
+    staff.org_id,
+    receiptId,
+    { persistFindings: true },
+  );
+
+  let finalStatus: ReceiptStatus;
+  const finalFlag = auditResult.flag;
+  let replyText: string;
+
+  if (auditResult.suggestedStatus === "needs_clarification") {
+    finalStatus = transitionReceiptStatus(currentStatus, "request_clarification");
+    const ruleIds = new Set(auditResult.findings.map((f) => f.ruleId));
+    if (ruleIds.has("Q-02")) {
+      replyText = BOT_MESSAGES.retakePhoto;
+    } else if (ruleIds.has("Q-09")) {
+      replyText = BOT_MESSAGES.missingCostCenter(ext.total_amount);
+    } else if (!ext.doc_date) {
+      replyText = BOT_MESSAGES.missingDate;
+    } else {
+      replyText = BOT_MESSAGES.retakePhoto;
+    }
+  } else if (auditResult.suggestedStatus === "needs_review") {
+    finalStatus = transitionReceiptStatus(currentStatus, "flag_for_review");
+    // Alasan kecurigaan (ganda/markup/over-budget) TIDAK dikirim ke staf (DESIGN.md)
+    replyText = BOT_MESSAGES.heldForReview(ext.total_amount);
+  } else {
+    finalStatus = transitionReceiptStatus(currentStatus, "auto_record");
+    const ccLabel = costCenterId
+      ? await getCostCenterLabel(deps.supabase, staff.org_id, costCenterId)
+      : "Trip/Vila";
+    replyText = BOT_MESSAGES.recordedGreen({
+      vendorName: ext.vendor_name,
+      docDate: ext.doc_date,
+      totalAmount: ext.total_amount,
+      costCenterLabel: ccLabel,
+    });
+  }
+
+  await deps.supabase
+    .from("receipts")
+    .update({
       status: finalStatus,
       flag: finalFlag,
+      duplicate_of: auditResult.duplicateOf,
     })
     .eq("org_id", staff.org_id)
     .eq("id", receiptId);

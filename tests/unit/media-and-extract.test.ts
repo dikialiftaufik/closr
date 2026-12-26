@@ -65,8 +65,9 @@ async function createSamplePngBuffer(): Promise<Buffer> {
 }
 
 describe("media validation and image utilities", () => {
-  it("validates allowed image mime types and max file size", () => {
+  it("validates allowed image mime types, pdf option, and max file size", () => {
     expect(validateMediaFile("image/jpeg", 1024)).toEqual({ ok: true });
+    expect(validateMediaFile("image/jpg", 1024)).toEqual({ ok: true });
     expect(validateMediaFile("image/png", MAX_MEDIA_BYTES)).toEqual({ ok: true });
     expect(validateMediaFile("image/webp; charset=utf-8", 500_000)).toEqual({
       ok: true,
@@ -77,6 +78,9 @@ describe("media validation and image utilities", () => {
 
     const pdfRejected = validateMediaFile("application/pdf", 1024);
     expect(pdfRejected.ok).toBe(false);
+
+    const pdfAllowed = validateMediaFile("application/pdf", 1024, { allowPdf: true });
+    expect(pdfAllowed).toEqual({ ok: true });
 
     const gifRejected = validateMediaFile("image/gif", 1024);
     expect(gifRejected.ok).toBe(false);

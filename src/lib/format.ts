@@ -31,6 +31,25 @@ export function formatRupiah(amount: number): string {
 }
 
 /**
+ * Format angka bulat rupiah untuk input teks dengan pemisah ribuan titik: `1.450.000`.
+ */
+export function formatRupiahDigits(amount: number | null): string {
+  if (amount === null || !Number.isFinite(amount)) return "";
+  return idrFormatter.format(Math.max(0, Math.trunc(amount)));
+}
+
+/**
+ * Ambil bilangan bulat rupiah dari teks input (mengabaikan titik, spasi, dan simbol Rp).
+ */
+export function parseRupiahInput(raw: string): number | null {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 0) return null;
+  const parsed = Number.parseInt(digits, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) return null;
+  return parsed;
+}
+
+/**
  * Format tanggal ke `23 Des 2026` pada zona waktu Asia/Jakarta.
  */
 export function formatDateId(value: string | Date): string {

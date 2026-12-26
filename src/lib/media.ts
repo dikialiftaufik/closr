@@ -7,6 +7,7 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
   "image/webp",
 ] as const;
 
+export const ALLOWED_DOCUMENT_MIME_TYPES = ["application/pdf"] as const;
 export const ALLOWED_AUDIO_MIME_TYPES = ["audio/ogg"] as const;
 
 export const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
@@ -24,8 +25,12 @@ const DHASH_WIDTH = 9;
 const DHASH_HEIGHT = 8;
 const HEX_64BIT_PATTERN = /^[0-9a-fA-F]{16}$/;
 
-function normalizeMimeType(mimeType: string): string {
-  return mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+export function normalizeMediaMimeType(mimeType: string): string {
+  const base = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (base === "image/jpg" || base === "image/pjpeg") {
+    return "image/jpeg";
+  }
+  return base;
 }
 
 function validateFileSize(sizeBytes: number): MediaValidationResult | null {
@@ -45,13 +50,20 @@ function validateFileSize(sizeBytes: number): MediaValidationResult | null {
 export function validateMediaFile(
   mimeType: string,
   sizeBytes: number,
-  options?: { allowAudio?: boolean },
+  options?: { allowAudio?: boolean; allowPdf?: boolean },
 ): MediaValidationResult {
   const sizeError = validateFileSize(sizeBytes);
   if (sizeError) return sizeError;
 
-  const normalized = normalizeMimeType(mimeType);
+  const normalized = normalizeMediaMimeType(mimeType);
   if ((ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(normalized)) {
+    return { ok: true };
+  }
+
+  if (
+    options?.allowPdf &&
+    (ALLOWED_DOCUMENT_MIME_TYPES as readonly string[]).includes(normalized)
+  ) {
     return { ok: true };
   }
 
@@ -64,9 +76,11 @@ export function validateMediaFile(
 
   return {
     ok: false,
-    reason: options?.allowAudio
-      ? "Format file tidak didukung. Gunakan JPG, PNG, WEBP, atau audio OGG."
-      : "Format gambar tidak didukung. Gunakan JPG, PNG, atau WEBP.",
+    reason: options?.allowPdf
+      ? "Format file tidak didukung. Gunakan JPG, JPEG, PNG, WEBP, atau PDF."
+      : options?.allowAudio
+        ? "Format file tidak didukung. Gunakan JPG, PNG, WEBP, atau audio OGG."
+        : "Format gambar tidak didukung. Gunakan JPG, PNG, atau WEBP.",
   };
 }
 
@@ -80,7 +94,7 @@ export function validateVoiceNoteFile(
   const sizeError = validateFileSize(sizeBytes);
   if (sizeError) return sizeError;
 
-  const normalized = normalizeMimeType(mimeType);
+  const normalized = normalizeMediaMimeType(mimeType);
   if ((ALLOWED_AUDIO_MIME_TYPES as readonly string[]).includes(normalized)) {
     return { ok: true };
   }

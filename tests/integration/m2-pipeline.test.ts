@@ -23,10 +23,13 @@ interface MockDbResult<T = unknown> {
 }
 
 type TableName =
+  | "organizations"
   | "staff"
   | "messages"
   | "receipts"
   | "cost_centers"
+  | "budgets"
+  | "reference_prices"
   | "vendors"
   | "receipt_items"
   | "audit_findings"
@@ -34,10 +37,13 @@ type TableName =
 
 class InMemorySupabaseMock {
   readonly tables: Record<TableName, Row[]> = {
+    organizations: [],
     staff: [],
     messages: [],
     receipts: [],
     cost_centers: [],
+    budgets: [],
+    reference_prices: [],
     vendors: [],
     receipt_items: [],
     audit_findings: [],
@@ -85,7 +91,7 @@ class InMemorySupabaseMock {
 }
 
 class MockQueryBuilder implements PromiseLike<MockDbResult> {
-  private operation: "select" | "insert" | "update" = "select";
+  private operation: "select" | "insert" | "update" | "delete" = "select";
   private payload: Row | Row[] | null = null;
   private filters: Array<(row: Row) => boolean> = [];
   private orderBy: { col: string; ascending: boolean } | null = null;
@@ -116,6 +122,11 @@ class MockQueryBuilder implements PromiseLike<MockDbResult> {
   update(values: Row): this {
     this.operation = "update";
     this.payload = values;
+    return this;
+  }
+
+  delete(): this {
+    this.operation = "delete";
     return this;
   }
 
@@ -291,6 +302,13 @@ class MockQueryBuilder implements PromiseLike<MockDbResult> {
       };
     }
 
+    if (this.operation === "delete") {
+      const remaining = tableRows.filter((row) => !this.matches(row));
+      tableRows.length = 0;
+      tableRows.push(...remaining);
+      return { data: [], error: null };
+    }
+
     let matched = tableRows.filter((row) => this.matches(row)).map((r) => ({ ...r }));
 
     if (this.orderBy) {
@@ -401,6 +419,11 @@ describe("M2 intake pipeline integration", () => {
     vi.stubEnv("SUPABASE_STORAGE_BUCKET", "receipts");
 
     db = new InMemorySupabaseMock();
+    db.tables.organizations.push({
+      id: "org-1",
+      name: "PT Nusantara Tour",
+      settings: {},
+    });
     db.tables.staff.push({
       id: "staff-1",
       org_id: "org-1",
@@ -417,7 +440,17 @@ describe("M2 intake pipeline integration", () => {
       type: "trip",
       code: "BALI-012",
       name: "Trip Ubud 3H2M",
+      start_date: "2026-12-22",
+      end_date: "2026-12-25",
       is_active: true,
+    });
+    db.tables.budgets.push({
+      id: "budget-bali-konsumsi",
+      org_id: "org-1",
+      cost_center_id: "cc-bali-012",
+      category: "konsumsi",
+      month: null,
+      amount: 2000000,
     });
 
     sentReplies = [];
@@ -487,6 +520,16 @@ describe("M2 intake pipeline integration", () => {
       .mockResolvedValueOnce({
         data: makeExtraction({
           total_amount: 125000,
+          subtotal: 125000,
+          items: [
+            {
+              raw_name: "Nasi Campur",
+              qty: 5,
+              unit: "porsi",
+              unit_price: 25000,
+              amount: 125000,
+            },
+          ],
           doc_date: "2026-12-23",
           cost_center_code: "BALI-012",
         }),
@@ -535,6 +578,16 @@ describe("M2 intake pipeline integration", () => {
     const extractFn: NonNullable<PipelineDeps["extractFn"]> = vi.fn(async () => ({
       data: makeExtraction({
         total_amount: 185000,
+        subtotal: 185000,
+        items: [
+          {
+            raw_name: "Nasi Kotak",
+            qty: 5,
+            unit: "porsi",
+            unit_price: 37000,
+            amount: 185000,
+          },
+        ],
         doc_date: "2026-12-23",
         cost_center_code: null,
       }),
@@ -620,5 +673,91 @@ describe("M2 intake pipeline integration", () => {
     );
     expect(sentReplies).toHaveLength(1);
     expect(sentReplies[0]?.text).toBe(BOT_MESSAGES.failedProcessing);
+  });
+
+  it("processes a PDF document receipt without sharp compression and uploads .pdf", async () => {
+    const pdfBuffer = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF");
+    const extractFn: NonNullable<PipelineDeps["extractFn"]> = vi.fn(async () => ({
+      data: makeExtraction({
+        total_amount: 185000,
+        subtotal: 185000,
+        items: [
+          {
+            raw_name: "Nasi Kotak",
+            qty: 5,
+            unit: "porsi",
+            unit_price: 37000,
+            amount: 185000,
+          },
+        ],
+        cost_center_code: "BALI-012",
+      }),
+      model: "gemini-test",
+      promptVersion: PROMPT_VERSION,
+    }));
+
+    const pdfAdapter: ChannelAdapter = {
+      ...adapter,
+      downloadMedia: async () => ({
+        buffer: pdfBuffer,
+        mimeType: "application/pdf",
+        sizeBytes: pdfBuffer.byteLength,
+      }),
+    };
+
+    const res = await processIncomingMessage(
+      {
+        supabase: db.asSupabaseClient(),
+        adapter: pdfAdapter,
+        extractFn,
+      },
+      {
+        channel: "telegram",
+        providerMessageId: "tg:9001:99",
+        senderId: "9001",
+        chatId: "9001",
+        type: "document",
+        mediaId: "pdf-file-99",
+        mimeType: "application/pdf",
+        caption: "BALI-012",
+        receivedAt: "2026-12-23T08:00:00.000Z",
+      },
+    );
+
+    expect(res.status).toBe("processed");
+    expect(db.tables.receipts[0]).toMatchObject({
+      id: res.receiptId,
+      status: "auto_recorded",
+      image_phash: null,
+    });
+    expect(String(db.tables.receipts[0]?.file_path)).toMatch(/\.pdf$/);
+    expect(extractFn).toHaveBeenCalledWith(
+      expect.objectContaining({ mimeType: "application/pdf" }),
+    );
+    expect(sentReplies[0]?.text).toContain("✅ Tercatat");
+  });
+
+  it("handles /start, /trip, /status, and coming-soon slash commands", async () => {
+    const deps: PipelineDeps = {
+      supabase: db.asSupabaseClient(),
+      adapter,
+    };
+
+    await processIncomingMessage(deps, createTextIncoming(201, "/start"));
+    expect(sentReplies[0]?.text).toContain("/trip");
+    expect(sentReplies[0]?.text).toContain("/status");
+    expect(sentReplies[0]?.text).toContain("- coming soon");
+
+    await processIncomingMessage(deps, createTextIncoming(202, "/trip"));
+    expect(sentReplies[1]?.text).toContain("BALI-012");
+
+    await processIncomingMessage(deps, createTextIncoming(203, "/status"));
+    expect(sentReplies[2]?.text).toContain("belum pernah kirim nota");
+
+    await processIncomingMessage(deps, createTextIncoming(204, "/tips"));
+    expect(sentReplies[3]?.text).toContain("Tips kirim nota");
+
+    await processIncomingMessage(deps, createTextIncoming(205, "/summary"));
+    expect(sentReplies[4]?.text).toContain("coming soon");
   });
 });

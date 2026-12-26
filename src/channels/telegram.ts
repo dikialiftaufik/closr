@@ -12,6 +12,7 @@ const telegramPhotoSizeSchema = z.object({
 
 const telegramDocumentSchema = z.object({
   file_id: z.string().min(1),
+  file_name: z.string().optional(),
   mime_type: z.string().optional(),
   file_size: z.number().int().nonnegative().optional(),
 });
@@ -75,10 +76,25 @@ function safeEqualString(a: string, b: string): boolean {
 
 function guessMimeTypeFromPath(filePath: string): string {
   const lower = filePath.toLowerCase();
+  if (lower.endsWith(".pdf")) return "application/pdf";
   if (lower.endsWith(".png")) return "image/png";
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".ogg") || lower.endsWith(".oga")) return "audio/ogg";
-  return "image/jpeg";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  return "application/octet-stream";
+}
+
+function normalizeTelegramMimeType(
+  mimeType: string | undefined,
+  fileName?: string,
+): string {
+  const raw = mimeType?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (raw === "image/jpg" || raw === "image/pjpeg") return "image/jpeg";
+  if (raw && raw !== "application/octet-stream") return raw;
+  if (fileName) {
+    return guessMimeTypeFromPath(fileName);
+  }
+  return raw || "application/octet-stream";
 }
 
 export class TelegramChannelAdapter implements ChannelAdapter {
@@ -140,7 +156,11 @@ export class TelegramChannelAdapter implements ChannelAdapter {
     }
 
     if (msg.document) {
-      const isImage = msg.document.mime_type?.startsWith("image/");
+      const effectiveMime = normalizeTelegramMimeType(
+        msg.document.mime_type,
+        msg.document.file_name,
+      );
+      const isImage = effectiveMime.startsWith("image/");
       return {
         channel: "telegram",
         providerMessageId,
@@ -148,7 +168,7 @@ export class TelegramChannelAdapter implements ChannelAdapter {
         chatId,
         type: isImage ? "image" : "document",
         mediaId: msg.document.file_id,
-        mimeType: msg.document.mime_type ?? "application/octet-stream",
+        mimeType: effectiveMime,
         fileSizeBytes: msg.document.file_size,
         caption: msg.caption,
         replyToProviderMessageId,
@@ -216,9 +236,11 @@ export class TelegramChannelAdapter implements ChannelAdapter {
 
     const arrayBuffer = await fileRes.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
-    const mimeType =
-      fileRes.headers.get("content-type")?.split(";")[0]?.trim() ||
-      guessMimeTypeFromPath(metaJson.result.file_path);
+    const headerMime = fileRes.headers.get("content-type")?.split(";")[0]?.trim();
+    const mimeType = normalizeTelegramMimeType(
+      headerMime,
+      metaJson.result.file_path,
+    );
 
     return {
       buffer,
