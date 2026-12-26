@@ -110,3 +110,14 @@ export interface MatchRow {
   confirmed_at: string | null;
   created_at: string;
 }
+
+export interface ReportTemplateRow {
+  id: string;
+  org_id: string;
+  name: string;
+  file_path: string;
+  mapping: unknown;
+  approved_by: string | null;
+  approved_at: string | null;
+  created_at: string;
+}

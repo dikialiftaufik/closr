@@ -19,6 +19,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   confirm_reconciliation_match: "Konfirmasi pasangan rekonsiliasi",
   unmatch_reconciliation: "Batalkan pasangan rekonsiliasi",
   mark_receipt_cash: "Tandai nota sebagai tunai",
+  upload_report_template: "Unggah template laporan",
+  approve_report_template: "Setujui pemetaan template",
+  export_report: "Unduh laporan",
 };
 
 export const INVOICE_TYPE_LABELS: Record<"dp" | "settlement" | "addon", string> = {

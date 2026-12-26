@@ -62,3 +62,55 @@ export async function createReceiptSignedUrl(
 
   return data.signedUrl;
 }
+
+export const XLSX_MIME_TYPE =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+export function buildTemplateStoragePath(
+  orgId: string,
+  templateId: string,
+): string {
+  return `${orgId}/templates/${templateId}.xlsx`;
+}
+
+export async function uploadTemplateFile(
+  supabase: SupabaseClient,
+  orgId: string,
+  templateId: string,
+  buffer: Buffer,
+): Promise<string> {
+  const { SUPABASE_STORAGE_BUCKET } = getServerSupabaseEnv();
+  const path = buildTemplateStoragePath(orgId, templateId);
+
+  const { error } = await supabase.storage
+    .from(SUPABASE_STORAGE_BUCKET)
+    .upload(path, buffer, {
+      contentType: XLSX_MIME_TYPE,
+      upsert: true,
+    });
+
+  if (error) {
+    throw new Error(`Gagal mengunggah template ke Storage: ${error.message}`);
+  }
+
+  return path;
+}
+
+export async function downloadTemplateFile(
+  supabase: SupabaseClient,
+  filePath: string,
+): Promise<Buffer> {
+  const { SUPABASE_STORAGE_BUCKET } = getServerSupabaseEnv();
+  const { data, error } = await supabase.storage
+    .from(SUPABASE_STORAGE_BUCKET)
+    .download(filePath);
+
+  if (error || !data) {
+    throw new Error(
+      `Gagal mengunduh file template dari Storage: ${error?.message ?? "tidak tersedia"}`,
+    );
+  }
+
+  const arrayBuffer = await data.arrayBuffer();
+  return Buffer.from(arrayBuffer);
+}

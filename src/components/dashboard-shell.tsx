@@ -1,10 +1,12 @@
 import Link from "next/link";
 import {
   ArrowLeftRight,
+  BarChart3,
   Building2,
   CheckSquare,
   ClipboardCheck,
   FileSpreadsheet,
+  FileUp,
   History,
   LayoutDashboard,
   LogOut,
@@ -29,6 +31,8 @@ type NavKey =
   | "invoices"
   | "reconciliation"
   | "closing"
+  | "reports"
+  | "templates"
   | "audit";
 
 const NAV_ITEMS: Array<{
@@ -44,6 +48,8 @@ const NAV_ITEMS: Array<{
   { key: "invoices", href: "/invoices", label: "Pendapatan", Icon: FileSpreadsheet },
   { key: "reconciliation", href: "/reconciliation", label: "Rekonsiliasi", Icon: ArrowLeftRight },
   { key: "closing", href: "/closing", label: "Tutup Buku", Icon: CheckSquare },
+  { key: "reports", href: "/reports", label: "Laporan", Icon: BarChart3 },
+  { key: "templates", href: "/templates", label: "Template", Icon: FileUp },
   { key: "audit", href: "/audit", label: "Jejak Audit", Icon: History },
 ];
 
