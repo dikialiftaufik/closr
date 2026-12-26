@@ -1,0 +1,624 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import sharp from "sharp";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ExtractionFailedError } from "@/ai/extract";
+import { PROMPT_VERSION, type Extraction } from "@/ai/schemas";
+import { BOT_MESSAGES } from "@/channels/messages";
+import type { ChannelAdapter, IncomingMessage } from "@/channels/types";
+import {
+  processIncomingMessage,
+  type PipelineDeps,
+} from "@/db/receipt-pipeline";
+
+type Row = Record<string, unknown>;
+
+interface MockDbError {
+  code?: string;
+  message: string;
+}
+
+interface MockDbResult<T = unknown> {
+  data: T;
+  error: MockDbError | null;
+}
+
+type TableName =
+  | "staff"
+  | "messages"
+  | "receipts"
+  | "cost_centers"
+  | "vendors"
+  | "receipt_items"
+  | "audit_findings"
+  | "audit_logs";
+
+class InMemorySupabaseMock {
+  readonly tables: Record<TableName, Row[]> = {
+    staff: [],
+    messages: [],
+    receipts: [],
+    cost_centers: [],
+    vendors: [],
+    receipt_items: [],
+    audit_findings: [],
+    audit_logs: [],
+  };
+
+  readonly uploadedFiles: Array<{
+    bucket: string;
+    path: string;
+    sizeBytes: number;
+  }> = [];
+
+  private idCounters: Record<string, number> = {};
+
+  nextId(prefix: string): string {
+    const next = (this.idCounters[prefix] ?? 0) + 1;
+    this.idCounters[prefix] = next;
+    return `${prefix}-${next}`;
+  }
+
+  from(table: TableName): MockQueryBuilder {
+    return new MockQueryBuilder(this, table);
+  }
+
+  readonly storage = {
+    from: (bucket: string) => ({
+      upload: async (path: string, buffer: Buffer) => {
+        this.uploadedFiles.push({
+          bucket,
+          path,
+          sizeBytes: buffer.byteLength,
+        });
+        return { data: { path }, error: null };
+      },
+      createSignedUrl: async (path: string) => ({
+        data: { signedUrl: `https://example.supabase.co/signed/${path}` },
+        error: null,
+      }),
+    }),
+  };
+
+  asSupabaseClient(): SupabaseClient {
+    return this as unknown as SupabaseClient;
+  }
+}
+
+class MockQueryBuilder implements PromiseLike<MockDbResult> {
+  private operation: "select" | "insert" | "update" = "select";
+  private payload: Row | Row[] | null = null;
+  private filters: Array<(row: Row) => boolean> = [];
+  private orderBy: { col: string; ascending: boolean } | null = null;
+  private limitCount: number | null = null;
+  private returnRowsAfterMutation = false;
+
+  constructor(
+    private readonly db: InMemorySupabaseMock,
+    private readonly table: TableName,
+  ) {}
+
+  select(_columns?: string): this {
+    void _columns;
+    if (this.operation === "insert" || this.operation === "update") {
+      this.returnRowsAfterMutation = true;
+    } else {
+      this.operation = "select";
+    }
+    return this;
+  }
+
+  insert(values: Row | Row[]): this {
+    this.operation = "insert";
+    this.payload = values;
+    return this;
+  }
+
+  update(values: Row): this {
+    this.operation = "update";
+    this.payload = values;
+    return this;
+  }
+
+  eq(col: string, val: unknown): this {
+    this.filters.push((row) => row[col] === val);
+    return this;
+  }
+
+  in(col: string, vals: unknown[]): this {
+    this.filters.push((row) => vals.includes(row[col]));
+    return this;
+  }
+
+  ilike(col: string, pattern: string): this {
+    const escaped = pattern
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      .replace(/%/g, ".*")
+      .replace(/_/g, ".");
+    const regex = new RegExp(`^${escaped}$`, "i");
+    this.filters.push((row) => {
+      const val = row[col];
+      return typeof val === "string" && regex.test(val);
+    });
+    return this;
+  }
+
+  or(expr: string): this {
+    const clauses = expr
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+
+    this.filters.push((row) =>
+      clauses.some((clause) => {
+        const match = /^([^.]+)\.eq\.(.*)$/.exec(clause);
+        if (!match || !match[1]) return false;
+        const col = match[1];
+        const expected = match[2] ?? "";
+        const actual = row[col];
+        return actual !== null && actual !== undefined && String(actual) === expected;
+      }),
+    );
+    return this;
+  }
+
+  order(col: string, opts?: { ascending?: boolean }): this {
+    this.orderBy = { col, ascending: opts?.ascending ?? true };
+    return this;
+  }
+
+  limit(n: number): this {
+    this.limitCount = n;
+    return this;
+  }
+
+  async single(): Promise<MockDbResult<Row>> {
+    const result = this.execute();
+    if (result.error) {
+      return { data: null as unknown as Row, error: result.error };
+    }
+    const rows = Array.isArray(result.data) ? result.data : [];
+    const first = rows[0];
+    if (!first) {
+      return {
+        data: null as unknown as Row,
+        error: { code: "PGRST116", message: "Row not found" },
+      };
+    }
+    return { data: first, error: null };
+  }
+
+  async maybeSingle(): Promise<MockDbResult<Row | null>> {
+    const result = this.execute();
+    if (result.error) {
+      return { data: null, error: result.error };
+    }
+    const rows = Array.isArray(result.data) ? result.data : [];
+    return { data: rows[0] ?? null, error: null };
+  }
+
+  then<TResult1 = MockDbResult, TResult2 = never>(
+    onfulfilled?:
+      | ((value: MockDbResult) => TResult1 | PromiseLike<TResult1>)
+      | null,
+    onrejected?:
+      | ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
+      | null,
+  ): Promise<TResult1 | TResult2> {
+    return Promise.resolve(this.execute()).then(onfulfilled, onrejected);
+  }
+
+  private matches(row: Row): boolean {
+    return this.filters.every((fn) => fn(row));
+  }
+
+  private execute(): MockDbResult<Row[]> {
+    const tableRows = this.db.tables[this.table];
+
+    if (this.operation === "insert") {
+      const items = Array.isArray(this.payload)
+        ? this.payload
+        : this.payload
+          ? [this.payload]
+          : [];
+      const inserted: Row[] = [];
+
+      for (const item of items) {
+        if (this.table === "messages") {
+          const duplicate = tableRows.some(
+            (existing) =>
+              existing.org_id === item.org_id &&
+              existing.provider_message_id === item.provider_message_id,
+          );
+          if (duplicate) {
+            return {
+              data: [],
+              error: {
+                code: "23505",
+                message: "duplicate key value violates unique constraint",
+              },
+            };
+          }
+        }
+
+        if (this.table === "vendors") {
+          const duplicate = tableRows.some(
+            (existing) =>
+              existing.org_id === item.org_id &&
+              existing.normalized_name === item.normalized_name,
+          );
+          if (duplicate) {
+            return {
+              data: [],
+              error: {
+                code: "23505",
+                message: "duplicate key value violates unique constraint",
+              },
+            };
+          }
+        }
+
+        const seq = tableRows.length + inserted.length + 1;
+        const row: Row = {
+          id: typeof item.id === "string" ? item.id : this.db.nextId(this.table),
+          created_at:
+            typeof item.created_at === "string"
+              ? item.created_at
+              : new Date(1766448000000 + seq * 1000).toISOString(),
+          ...item,
+        };
+        tableRows.push(row);
+        inserted.push({ ...row });
+      }
+
+      return {
+        data: this.returnRowsAfterMutation ? inserted : [],
+        error: null,
+      };
+    }
+
+    if (this.operation === "update") {
+      const patch = !Array.isArray(this.payload) && this.payload ? this.payload : {};
+      const updated: Row[] = [];
+      for (const row of tableRows) {
+        if (this.matches(row)) {
+          Object.assign(row, patch);
+          updated.push({ ...row });
+        }
+      }
+      return {
+        data: this.returnRowsAfterMutation ? updated : [],
+        error: null,
+      };
+    }
+
+    let matched = tableRows.filter((row) => this.matches(row)).map((r) => ({ ...r }));
+
+    if (this.orderBy) {
+      const { col, ascending } = this.orderBy;
+      matched.sort((a, b) => {
+        const av = String(a[col] ?? "");
+        const bv = String(b[col] ?? "");
+        if (av === bv) return 0;
+        const cmp = av < bv ? -1 : 1;
+        return ascending ? cmp : -cmp;
+      });
+    }
+
+    if (this.limitCount !== null) {
+      matched = matched.slice(0, this.limitCount);
+    }
+
+    return { data: matched, error: null };
+  }
+}
+
+function makeExtraction(overrides?: Partial<Extraction>): Extraction {
+  return {
+    doc_type: "receipt",
+    vendor_name: "Warung Made",
+    receipt_number: "WM-101",
+    doc_date: "2026-12-23",
+    items: [
+      {
+        raw_name: "Nasi Goreng",
+        qty: 2,
+        unit: "porsi",
+        unit_price: 40000,
+        amount: 80000,
+      },
+    ],
+    subtotal: 80000,
+    discount: 0,
+    tax_and_fee: 0,
+    total_amount: 80000,
+    payment_method: "cash",
+    category_hint: "konsumsi",
+    cost_center_code: "BALI-012",
+    quality: {
+      is_readable: true,
+      is_handwritten: false,
+      is_cropped: false,
+      has_visible_edits: false,
+    },
+    unreadable_fields: [],
+    confidence: 0.94,
+    ...overrides,
+  };
+}
+
+function createPhotoIncoming(
+  messageIdNum: number,
+  caption?: string,
+): IncomingMessage {
+  return {
+    channel: "telegram",
+    providerMessageId: `tg:9001:${messageIdNum}`,
+    senderId: "9001",
+    chatId: "9001",
+    type: "image",
+    mediaId: `file-${messageIdNum}`,
+    mimeType: "image/png",
+    caption,
+    receivedAt: "2026-12-23T08:00:00.000Z",
+  };
+}
+
+function createTextIncoming(messageIdNum: number, text: string): IncomingMessage {
+  return {
+    channel: "telegram",
+    providerMessageId: `tg:9001:${messageIdNum}`,
+    senderId: "9001",
+    chatId: "9001",
+    type: "text",
+    text,
+    receivedAt: "2026-12-23T08:05:00.000Z",
+  };
+}
+
+describe("M2 intake pipeline integration", () => {
+  let pngBuffer: Buffer;
+  let db: InMemorySupabaseMock;
+  let sentReplies: Array<{ chatId: string; text: string; replyTo?: string }>;
+  let adapter: ChannelAdapter;
+
+  beforeAll(async () => {
+    pngBuffer = await sharp({
+      create: {
+        width: 10,
+        height: 10,
+        channels: 3,
+        background: { r: 240, g: 240, b: 240 },
+      },
+    })
+      .png()
+      .toBuffer();
+  });
+
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "test-publishable-key");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "test-secret-key");
+    vi.stubEnv("SUPABASE_STORAGE_BUCKET", "receipts");
+
+    db = new InMemorySupabaseMock();
+    db.tables.staff.push({
+      id: "staff-1",
+      org_id: "org-1",
+      name: "Made Driver",
+      telegram_user_id: "9001",
+      phone: "6281200000101",
+      is_active: true,
+      active_cost_center_id: null,
+      consent_at: "2026-12-01T00:00:00.000Z",
+    });
+    db.tables.cost_centers.push({
+      id: "cc-bali-012",
+      org_id: "org-1",
+      type: "trip",
+      code: "BALI-012",
+      name: "Trip Ubud 3H2M",
+      is_active: true,
+    });
+
+    sentReplies = [];
+    adapter = {
+      channel: "telegram",
+      verifyWebhook: () => true,
+      parseIncoming: () => null,
+      downloadMedia: async () => ({
+        buffer: pngBuffer,
+        mimeType: "image/png",
+        sizeBytes: pngBuffer.byteLength,
+      }),
+      sendText: async (chatId, text, replyTo) => {
+        sentReplies.push({ chatId, text, replyTo });
+      },
+    };
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("T-02: ignores duplicate provider_message_id without creating extra receipt or reply", async () => {
+    const extractFn: NonNullable<PipelineDeps["extractFn"]> = vi.fn(async () => ({
+      data: makeExtraction(),
+      model: "gemini-test",
+      promptVersion: PROMPT_VERSION,
+    }));
+
+    const deps: PipelineDeps = {
+      supabase: db.asSupabaseClient(),
+      adapter,
+      extractFn,
+    };
+
+    const incoming = createPhotoIncoming(1, "BALI-012");
+    const first = await processIncomingMessage(deps, incoming);
+    const second = await processIncomingMessage(deps, incoming);
+
+    expect(first.status).toBe("processed");
+    expect(first.receiptId).toBeDefined();
+    expect(second).toEqual({ status: "duplicate_ignored" });
+
+    expect(db.tables.receipts).toHaveLength(1);
+    expect(sentReplies).toHaveLength(1);
+    expect(extractFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("T-10: marks unreadable receipt as needs_clarification and updates the same receipt on retake photo", async () => {
+    const extractFn: NonNullable<PipelineDeps["extractFn"]> = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: makeExtraction({
+          total_amount: null,
+          quality: {
+            is_readable: false,
+            is_handwritten: false,
+            is_cropped: true,
+            has_visible_edits: false,
+          },
+          unreadable_fields: ["total_amount"],
+          confidence: 0.3,
+        }),
+        model: "gemini-test",
+        promptVersion: PROMPT_VERSION,
+      })
+      .mockResolvedValueOnce({
+        data: makeExtraction({
+          total_amount: 125000,
+          doc_date: "2026-12-23",
+          cost_center_code: "BALI-012",
+        }),
+        model: "gemini-test",
+        promptVersion: PROMPT_VERSION,
+      });
+
+    const deps: PipelineDeps = {
+      supabase: db.asSupabaseClient(),
+      adapter,
+      extractFn,
+    };
+
+    const firstRes = await processIncomingMessage(
+      deps,
+      createPhotoIncoming(10, "BALI-012"),
+    );
+
+    expect(firstRes.status).toBe("processed");
+    expect(firstRes.receiptId).toBeDefined();
+    expect(db.tables.receipts).toHaveLength(1);
+    expect(db.tables.receipts[0]).toMatchObject({
+      id: firstRes.receiptId,
+      status: "needs_clarification",
+      total_amount: null,
+    });
+    expect(sentReplies[0]?.text).toBe(BOT_MESSAGES.retakePhoto);
+
+    const retakeRes = await processIncomingMessage(
+      deps,
+      createPhotoIncoming(11, "BALI-012"),
+    );
+
+    expect(retakeRes.status).toBe("processed");
+    expect(retakeRes.receiptId).toBe(firstRes.receiptId);
+    expect(db.tables.receipts).toHaveLength(1);
+    expect(db.tables.receipts[0]).toMatchObject({
+      id: firstRes.receiptId,
+      status: "auto_recorded",
+      total_amount: 125000,
+    });
+    expect(sentReplies[1]?.text).toContain("✅ Tercatat");
+  });
+
+  it("T-11: requests cost center when missing (Q-09) and auto-records same receipt after text reply", async () => {
+    const extractFn: NonNullable<PipelineDeps["extractFn"]> = vi.fn(async () => ({
+      data: makeExtraction({
+        total_amount: 185000,
+        doc_date: "2026-12-23",
+        cost_center_code: null,
+      }),
+      model: "gemini-test",
+      promptVersion: PROMPT_VERSION,
+    }));
+
+    const deps: PipelineDeps = {
+      supabase: db.asSupabaseClient(),
+      adapter,
+      extractFn,
+    };
+
+    const photoRes = await processIncomingMessage(deps, createPhotoIncoming(20));
+
+    expect(photoRes.status).toBe("processed");
+    expect(photoRes.receiptId).toBeDefined();
+    expect(db.tables.receipts[0]).toMatchObject({
+      id: photoRes.receiptId,
+      status: "needs_clarification",
+      flag: "yellow",
+      cost_center_id: null,
+    });
+    expect(db.tables.audit_findings).toContainEqual(
+      expect.objectContaining({
+        receipt_id: photoRes.receiptId,
+        rule_id: "Q-09",
+      }),
+    );
+    expect(sentReplies[0]?.text).toBe(BOT_MESSAGES.missingCostCenter(185000));
+
+    const clarifyRes = await processIncomingMessage(
+      deps,
+      createTextIncoming(21, "BALI-012"),
+    );
+
+    expect(clarifyRes).toEqual({
+      status: "clarified",
+      receiptId: photoRes.receiptId,
+    });
+    expect(db.tables.receipts).toHaveLength(1);
+    expect(db.tables.receipts[0]).toMatchObject({
+      id: photoRes.receiptId,
+      status: "auto_recorded",
+      flag: "green",
+      cost_center_id: "cc-bali-012",
+    });
+    expect(sentReplies[1]?.text).toContain("✅ Tercatat");
+    expect(sentReplies[1]?.text).toContain("Trip BALI-012");
+  });
+
+  it("T-14: marks receipt as failed and sends failedProcessing message when extraction fails", async () => {
+    const extractFn: NonNullable<PipelineDeps["extractFn"]> = vi.fn(async () => {
+      throw new ExtractionFailedError("Semua model gagal", {
+        attempts: [
+          { model: "gemini-primary", phase: "primary", error: "429 quota" },
+          { model: "gemini-fallback", phase: "fallback", error: "503 unavailable" },
+        ],
+        lastError: new Error("503 unavailable"),
+      });
+    });
+
+    const deps: PipelineDeps = {
+      supabase: db.asSupabaseClient(),
+      adapter,
+      extractFn,
+    };
+
+    const res = await processIncomingMessage(deps, createPhotoIncoming(30, "BALI-012"));
+
+    expect(res.status).toBe("failed");
+    expect(res.receiptId).toBeDefined();
+    expect(db.tables.receipts[0]).toMatchObject({
+      id: res.receiptId,
+      status: "failed",
+      flag: "yellow",
+    });
+    expect(db.tables.audit_logs).toContainEqual(
+      expect.objectContaining({
+        entity_id: res.receiptId,
+        action: "extraction_failed",
+      }),
+    );
+    expect(sentReplies).toHaveLength(1);
+    expect(sentReplies[0]?.text).toBe(BOT_MESSAGES.failedProcessing);
+  });
+});

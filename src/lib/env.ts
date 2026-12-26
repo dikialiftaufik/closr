@@ -17,6 +17,17 @@ const serverSupabaseEnvSchema = publicSupabaseEnvSchema.extend({
   SUPABASE_STORAGE_BUCKET: z.string().min(1).default("receipts"),
 });
 
+const telegramEnvSchema = z.object({
+  TELEGRAM_BOT_TOKEN: z.string().min(1, "TELEGRAM_BOT_TOKEN wajib diisi"),
+  TELEGRAM_WEBHOOK_SECRET: z.string().min(1).optional(),
+});
+
+const geminiEnvSchema = z.object({
+  GEMINI_API_KEY: z.string().min(1, "GEMINI_API_KEY wajib diisi"),
+  GEMINI_MODEL: z.string().min(1).default("gemini-3.8-flash"),
+  GEMINI_FALLBACK_MODEL: z.string().min(1).default("gemini-3.5-flash-lite"),
+});
+
 export function getPublicSupabaseEnv() {
   return publicSupabaseEnvSchema.parse({
     NEXT_PUBLIC_SUPABASE_URL: cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL),
@@ -36,4 +47,25 @@ export function getServerSupabaseEnv() {
     SUPABASE_STORAGE_BUCKET:
       cleanEnvValue(process.env.SUPABASE_STORAGE_BUCKET) || "receipts",
   });
+}
+
+export function getTelegramEnv() {
+  return telegramEnvSchema.parse({
+    TELEGRAM_BOT_TOKEN: cleanEnvValue(process.env.TELEGRAM_BOT_TOKEN),
+    TELEGRAM_WEBHOOK_SECRET: cleanEnvValue(process.env.TELEGRAM_WEBHOOK_SECRET),
+  });
+}
+
+export function getGeminiEnv() {
+  return geminiEnvSchema.parse({
+    GEMINI_API_KEY: cleanEnvValue(process.env.GEMINI_API_KEY),
+    GEMINI_MODEL: cleanEnvValue(process.env.GEMINI_MODEL) || "gemini-3.8-flash",
+    GEMINI_FALLBACK_MODEL:
+      cleanEnvValue(process.env.GEMINI_FALLBACK_MODEL) || "gemini-3.5-flash-lite",
+  });
+}
+
+export function getMessagingChannel(): "whatsapp" | "telegram" {
+  const raw = cleanEnvValue(process.env.MESSAGING_CHANNEL)?.toLowerCase();
+  return raw === "whatsapp" ? "whatsapp" : "telegram";
 }
