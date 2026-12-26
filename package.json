@@ -11,7 +11,7 @@
     "test": "vitest run",
     "eval": "tsx scripts/eval.ts",
     "seed": "tsx scripts/seed.ts",
-    "supabase": "supabase",
+    "supabase": "node scripts/supabase-cli.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "dependencies": {
