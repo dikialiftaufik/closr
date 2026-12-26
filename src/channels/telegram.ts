@@ -97,6 +97,18 @@ function normalizeTelegramMimeType(
   return raw || "application/octet-stream";
 }
 
+export const TELEGRAM_BOT_COMMANDS = [
+  { command: "help", description: "Daftar menu & bantuan" },
+  { command: "trip", description: "Lihat kode trip/vila aktif" },
+  { command: "status", description: "Cek status 5 nota terakhir" },
+  { command: "summary", description: "Ringkasan pengeluaran & nota" },
+  { command: "voice", description: "Catat lewat voice note atau teks" },
+  { command: "tips", description: "Tips biar nota langsung kebaca" },
+  { command: "invoice", description: "Cek status invoice (Tim Keuangan)" },
+  { command: "report", description: "Info laporan keuangan (Tim Keuangan)" },
+  { command: "close", description: "Cek status tutup buku (Tim Keuangan)" },
+] as const;
+
 export class TelegramChannelAdapter implements ChannelAdapter {
   readonly channel = "telegram" as const;
   private readonly botToken: string;

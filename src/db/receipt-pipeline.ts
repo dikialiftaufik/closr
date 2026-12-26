@@ -16,7 +16,11 @@ import {
   buildTextExpensePromptV1,
 } from "@/ai/prompts";
 import type { Extraction } from "@/ai/schemas";
-import { BOT_MESSAGES } from "@/channels/messages";
+import {
+  BOT_MESSAGES,
+  extractFirstName,
+  type BotCostCenterItem,
+} from "@/channels/messages";
 import type { ChannelAdapter, IncomingMessage } from "@/channels/types";
 import { runAuditForReceipt } from "@/db/audit-service";
 import { uploadReceiptFile } from "@/db/storage";
@@ -24,6 +28,11 @@ import {
   extractCostCenterCodeCandidate,
   parseClarificationDate,
 } from "@/domain/clarification";
+import {
+  extractJakartaPeriodMonth,
+  extractPeriodMonth,
+  formatPeriodMonthLabel,
+} from "@/domain/periods";
 import {
   transitionReceiptStatus,
   type ReceiptStatus,
@@ -45,6 +54,7 @@ interface StaffRecord {
   id: string;
   org_id: string;
   name: string;
+  phone?: string | null;
   active_cost_center_id: string | null;
   consent_at: string | null;
 }
@@ -100,7 +110,7 @@ async function findActiveStaff(
   if (incoming.channel === "telegram") {
     const { data, error } = await supabase
       .from("staff")
-      .select("id, org_id, name, active_cost_center_id, consent_at")
+      .select("id, org_id, name, phone, active_cost_center_id, consent_at")
       .eq("is_active", true)
       .or(
         `telegram_user_id.eq.${incoming.senderId},phone.eq.tg:${incoming.senderId},phone.eq.${incoming.senderId}`,
@@ -116,7 +126,7 @@ async function findActiveStaff(
 
   const { data, error } = await supabase
     .from("staff")
-    .select("id, org_id, name, active_cost_center_id, consent_at")
+    .select("id, org_id, name, phone, active_cost_center_id, consent_at")
     .eq("is_active", true)
     .eq("phone", incoming.senderId)
     .limit(1)
@@ -265,12 +275,68 @@ async function findPendingReceiptForStaff(
   return data as PendingReceiptRecord | null;
 }
 
-const DASHBOARD_ONLY_COMMANDS = new Set([
-  "/summary",
-  "/invoice",
-  "/report",
-  "/close",
-]);
+const CASUAL_GREETING_PATTERN =
+  /^(?:halo+|hai+|hi+|hello+|helo+|pagi|siang|sore|malam|selamat\s+(?:pagi|siang|sore|malam)|permisi|assalamu'?alaikum|p)[!.,?\s]*$/i;
+
+const CASUAL_THANKS_PATTERN =
+  /^(?:makasih+|terima\s*kasih+|thanks+|thank\s*you+|thx|oke+|ok+|okay+|siap+|baik+|mantap+|sip+)[!.,?\s]*$/i;
+
+function normalizePhoneDigits(phone?: string | null): string {
+  return (phone ?? "").replace(/\D/g, "");
+}
+
+async function listActiveCostCenters(
+  supabase: SupabaseClient,
+  orgId: string,
+): Promise<BotCostCenterItem[]> {
+  const { data } = await supabase
+    .from("cost_centers")
+    .select("id, code, name, type")
+    .eq("org_id", orgId)
+    .eq("is_active", true)
+    .order("code", { ascending: true });
+
+  return (data ?? []) as BotCostCenterItem[];
+}
+
+async function findLinkedDashboardMember(
+  supabase: SupabaseClient,
+  orgId: string,
+  staffPhone?: string | null,
+): Promise<{ id: string; role: "owner" | "finance"; full_name: string } | null> {
+  const targetDigits = normalizePhoneDigits(staffPhone);
+  if (!targetDigits) return null;
+
+  try {
+    const { data, error } = await supabase
+      .from("members")
+      .select("id, role, full_name, phone")
+      .eq("org_id", orgId);
+
+    if (error || !data) return null;
+
+    const matched = (
+      data as Array<{
+        id: string;
+        role: "owner" | "finance";
+        full_name: string;
+        phone: string | null;
+      }>
+    ).find((m) => {
+      const memberDigits = normalizePhoneDigits(m.phone);
+      return memberDigits.length > 0 && memberDigits === targetDigits;
+    });
+
+    if (!matched) return null;
+    return {
+      id: matched.id,
+      role: matched.role,
+      full_name: matched.full_name,
+    };
+  } catch {
+    return null;
+  }
+}
 
 function parseSlashCommand(text: string): string | null {
   const firstToken = text.trim().split(/\s+/)[0] ?? "";
@@ -481,7 +547,8 @@ async function finalizeExtractedReceipt(params: {
         ? BOT_MESSAGES.unreadableAudioOrText
         : BOT_MESSAGES.retakePhoto;
     } else if (ruleIds.has("Q-09")) {
-      replyText = BOT_MESSAGES.missingCostCenter(ext.total_amount);
+      const activeList = await listActiveCostCenters(deps.supabase, staff.org_id);
+      replyText = BOT_MESSAGES.missingCostCenter(ext.total_amount, activeList);
     } else if (!ext.doc_date) {
       replyText = BOT_MESSAGES.missingDate;
     } else {
@@ -639,10 +706,28 @@ async function handleTextClarification(
   const text = (incoming.text ?? "").trim();
   const cmd = parseSlashCommand(text);
 
-  if (!text || cmd === "/start" || cmd === "/help") {
+  if (!text || cmd === "/start") {
+    const activeCostCenters = await listActiveCostCenters(
+      deps.supabase,
+      staff.org_id,
+    );
     await deps.adapter.sendText(
       incoming.chatId,
-      BOT_MESSAGES.firstGreeting,
+      BOT_MESSAGES.welcome({
+        staffName: staff.name,
+        activeCostCenters,
+        assignedCostCenterId: staff.active_cost_center_id,
+        includePrivacyNotice: true,
+      }),
+      incoming.providerMessageId,
+    );
+    return { status: "first_greeting_only" };
+  }
+
+  if (cmd === "/help") {
+    await deps.adapter.sendText(
+      incoming.chatId,
+      BOT_MESSAGES.helpMenu({ staffName: staff.name }),
       incoming.providerMessageId,
     );
     return { status: "first_greeting_only" };
@@ -658,21 +743,16 @@ async function handleTextClarification(
   }
 
   if (cmd === "/trip") {
-    const { data: costCenters } = await deps.supabase
-      .from("cost_centers")
-      .select("code, name, type")
-      .eq("org_id", staff.org_id)
-      .eq("is_active", true)
-      .order("code", { ascending: true });
+    const activeCostCenters = await listActiveCostCenters(
+      deps.supabase,
+      staff.org_id,
+    );
 
     await deps.adapter.sendText(
       incoming.chatId,
       BOT_MESSAGES.activeCostCenters(
-        (costCenters ?? []) as Array<{
-          code: string;
-          name: string;
-          type: "trip" | "villa";
-        }>,
+        activeCostCenters,
+        staff.active_cost_center_id,
       ),
       incoming.providerMessageId,
     );
@@ -708,6 +788,288 @@ async function handleTextClarification(
     return { status: "first_greeting_only" };
   }
 
+  if (cmd === "/summary") {
+    const currentMonth =
+      extractJakartaPeriodMonth(new Date().toISOString()) ?? "2026-12";
+    const [staffReceiptsRes, linkedMember] = await Promise.all([
+      deps.supabase
+        .from("receipts")
+        .select("doc_date, created_at, total_amount, status")
+        .eq("org_id", staff.org_id)
+        .eq("staff_id", staff.id),
+      findLinkedDashboardMember(deps.supabase, staff.org_id, staff.phone),
+    ]);
+
+    const allStaffReceipts = (staffReceiptsRes.data ?? []) as Array<{
+      doc_date: string | null;
+      created_at: string;
+      total_amount: number | null;
+      status: ReceiptStatus;
+    }>;
+
+    const currentMonthReceipts = allStaffReceipts.filter((r) => {
+      const m =
+        extractPeriodMonth(r.doc_date) ?? extractJakartaPeriodMonth(r.created_at);
+      return m === currentMonth;
+    });
+
+    const useAllTime =
+      currentMonthReceipts.length === 0 && allStaffReceipts.length > 0;
+    const scoped = useAllTime ? allStaffReceipts : currentMonthReceipts;
+    const monthLabel = useAllTime
+      ? "semua periode"
+      : formatPeriodMonthLabel(currentMonth);
+
+    let recordedCount = 0;
+    let recordedAmount = 0;
+    let reviewCount = 0;
+    let clarificationCount = 0;
+
+    for (const r of scoped) {
+      if (r.status === "auto_recorded" || r.status === "approved") {
+        recordedCount += 1;
+        recordedAmount += r.total_amount !== null ? Number(r.total_amount) : 0;
+      } else if (r.status === "needs_review") {
+        reviewCount += 1;
+      } else if (
+        r.status === "needs_clarification" ||
+        r.status === "revision_requested"
+      ) {
+        clarificationCount += 1;
+      }
+    }
+
+    let orgReviewQueueCount: number | undefined;
+    if (linkedMember) {
+      const { data: orgReview } = await deps.supabase
+        .from("receipts")
+        .select("id")
+        .eq("org_id", staff.org_id)
+        .eq("status", "needs_review");
+      orgReviewQueueCount = (orgReview ?? []).length;
+    }
+
+    await deps.adapter.sendText(
+      incoming.chatId,
+      BOT_MESSAGES.staffSummary({
+        firstName: extractFirstName(staff.name),
+        monthLabel,
+        totalCount: scoped.length,
+        recordedCount,
+        recordedAmount,
+        reviewCount,
+        clarificationCount,
+        orgReviewQueueCount,
+      }),
+      incoming.providerMessageId,
+    );
+    return { status: "first_greeting_only" };
+  }
+
+  if (cmd === "/invoice" || cmd === "/report" || cmd === "/close") {
+    const linkedMember = await findLinkedDashboardMember(
+      deps.supabase,
+      staff.org_id,
+      staff.phone,
+    );
+
+    if (!linkedMember) {
+      await deps.adapter.sendText(
+        incoming.chatId,
+        BOT_MESSAGES.financeDashboardOnly({
+          command: cmd,
+          staffName: staff.name,
+        }),
+        incoming.providerMessageId,
+      );
+      return { status: "first_greeting_only" };
+    }
+
+    const currentMonth =
+      extractJakartaPeriodMonth(new Date().toISOString()) ?? "2026-12";
+    const monthLabel = formatPeriodMonthLabel(currentMonth);
+
+    if (cmd === "/invoice") {
+      const { data: invoices } = await deps.supabase
+        .from("invoices")
+        .select("status, amount")
+        .eq("org_id", staff.org_id);
+
+      let draftCount = 0;
+      let draftTotal = 0;
+      let approvedCount = 0;
+      let approvedTotal = 0;
+      let sentCount = 0;
+      let sentTotal = 0;
+
+      for (const inv of (invoices ?? []) as Array<{
+        status: "draft" | "approved" | "sent";
+        amount: number;
+      }>) {
+        const amt = Number(inv.amount);
+        if (inv.status === "draft") {
+          draftCount += 1;
+          draftTotal += amt;
+        } else if (inv.status === "approved") {
+          approvedCount += 1;
+          approvedTotal += amt;
+        } else if (inv.status === "sent") {
+          sentCount += 1;
+          sentTotal += amt;
+        }
+      }
+
+      await deps.adapter.sendText(
+        incoming.chatId,
+        BOT_MESSAGES.invoiceSummaryForMember({
+          draftCount,
+          draftTotal,
+          approvedCount,
+          approvedTotal,
+          sentCount,
+          sentTotal,
+        }),
+        incoming.providerMessageId,
+      );
+      return { status: "first_greeting_only" };
+    }
+
+    if (cmd === "/report") {
+      const [receiptsRes, invoicesRes, templatesRes] = await Promise.all([
+        deps.supabase
+          .from("receipts")
+          .select("doc_date, total_amount, status")
+          .eq("org_id", staff.org_id),
+        deps.supabase
+          .from("invoices")
+          .select("issued_date, amount, status")
+          .eq("org_id", staff.org_id),
+        deps.supabase
+          .from("report_templates")
+          .select("id, approved_by")
+          .eq("org_id", staff.org_id),
+      ]);
+
+      const recordedExpense = (
+        (receiptsRes.data ?? []) as Array<{
+          doc_date: string | null;
+          total_amount: number | null;
+          status: ReceiptStatus;
+        }>
+      )
+        .filter(
+          (r) =>
+            (r.status === "auto_recorded" || r.status === "approved") &&
+            extractPeriodMonth(r.doc_date) === currentMonth,
+        )
+        .reduce(
+          (sum, r) => sum + (r.total_amount !== null ? Number(r.total_amount) : 0),
+          0,
+        );
+
+      const approvedRevenue = (
+        (invoicesRes.data ?? []) as Array<{
+          issued_date: string;
+          amount: number;
+          status: string;
+        }>
+      )
+        .filter(
+          (inv) =>
+            (inv.status === "approved" || inv.status === "sent") &&
+            extractPeriodMonth(inv.issued_date) === currentMonth,
+        )
+        .reduce((sum, inv) => sum + Number(inv.amount), 0);
+
+      const approvedTemplateCount = (
+        (templatesRes.data ?? []) as Array<{ approved_by: string | null }>
+      ).filter((t) => Boolean(t.approved_by)).length;
+
+      await deps.adapter.sendText(
+        incoming.chatId,
+        BOT_MESSAGES.reportSummaryForMember({
+          monthLabel,
+          recordedExpense,
+          approvedRevenue,
+          approvedTemplateCount,
+        }),
+        incoming.providerMessageId,
+      );
+      return { status: "first_greeting_only" };
+    }
+
+    // cmd === "/close"
+    const [periodsRes, receiptsRes, invoicesRes] = await Promise.all([
+      deps.supabase
+        .from("periods")
+        .select("month, status")
+        .eq("org_id", staff.org_id)
+        .order("month", { ascending: false }),
+      deps.supabase
+        .from("receipts")
+        .select("doc_date, created_at, status")
+        .eq("org_id", staff.org_id),
+      deps.supabase
+        .from("invoices")
+        .select("issued_date, status")
+        .eq("org_id", staff.org_id),
+    ]);
+
+    const periods = (periodsRes.data ?? []) as Array<{
+      month: string;
+      status: "open" | "closed";
+    }>;
+    const currentPeriodRow = periods.find((p) => p.month === currentMonth);
+    const latestClosed = periods.find((p) => p.status === "closed");
+
+    const hangingStatuses = new Set<ReceiptStatus>([
+      "needs_review",
+      "needs_clarification",
+      "revision_requested",
+      "failed",
+      "received",
+      "extracting",
+    ]);
+
+    const hangingReceiptCount = (
+      (receiptsRes.data ?? []) as Array<{
+        doc_date: string | null;
+        created_at: string;
+        status: ReceiptStatus;
+      }>
+    ).filter((r) => {
+      const m =
+        extractPeriodMonth(r.doc_date) ?? extractJakartaPeriodMonth(r.created_at);
+      return m === currentMonth && hangingStatuses.has(r.status);
+    }).length;
+
+    const draftInvoiceCount = (
+      (invoicesRes.data ?? []) as Array<{
+        issued_date: string;
+        status: string;
+      }>
+    ).filter(
+      (inv) =>
+        inv.status === "draft" &&
+        extractPeriodMonth(inv.issued_date) === currentMonth,
+    ).length;
+
+    await deps.adapter.sendText(
+      incoming.chatId,
+      BOT_MESSAGES.closingStatusForMember({
+        monthLabel,
+        periodStatus: currentPeriodRow?.status ?? "open",
+        hangingReceiptCount,
+        draftInvoiceCount,
+        latestClosedMonthLabel: latestClosed
+          ? formatPeriodMonthLabel(latestClosed.month)
+          : null,
+      }),
+      incoming.providerMessageId,
+    );
+    return { status: "first_greeting_only" };
+  }
+
   const parsedExpenseCmd = parseTextExpenseCommand(text);
   if (parsedExpenseCmd.isExplicitCommand) {
     if (!parsedExpenseCmd.payload) {
@@ -727,10 +1089,10 @@ async function handleTextClarification(
     );
   }
 
-  if (cmd && DASHBOARD_ONLY_COMMANDS.has(cmd)) {
+  if (cmd) {
     await deps.adapter.sendText(
       incoming.chatId,
-      BOT_MESSAGES.dashboardOnlyCommand(cmd),
+      BOT_MESSAGES.unknownCommand(cmd),
       incoming.providerMessageId,
     );
     return { status: "first_greeting_only" };
@@ -745,9 +1107,25 @@ async function handleTextClarification(
     if (looksLikeTextExpense(text)) {
       return processTextExpense(deps, staff, incoming, messageId, text);
     }
+    if (CASUAL_GREETING_PATTERN.test(text)) {
+      await deps.adapter.sendText(
+        incoming.chatId,
+        BOT_MESSAGES.casualGreeting(staff.name),
+        incoming.providerMessageId,
+      );
+      return { status: "first_greeting_only" };
+    }
+    if (CASUAL_THANKS_PATTERN.test(text)) {
+      await deps.adapter.sendText(
+        incoming.chatId,
+        BOT_MESSAGES.casualThanks(staff.name),
+        incoming.providerMessageId,
+      );
+      return { status: "first_greeting_only" };
+    }
     await deps.adapter.sendText(
       incoming.chatId,
-      BOT_MESSAGES.firstGreeting,
+      BOT_MESSAGES.fallbackUnknown(staff.name),
       incoming.providerMessageId,
     );
     return { status: "first_greeting_only" };
@@ -777,9 +1155,13 @@ async function handleTextClarification(
         nextCostCenterId = cc.id;
         updated = true;
       } else {
+        const activeList = await listActiveCostCenters(
+          deps.supabase,
+          staff.org_id,
+        );
         await deps.adapter.sendText(
           incoming.chatId,
-          BOT_MESSAGES.costCenterNotFound(codeCandidate),
+          BOT_MESSAGES.costCenterNotFound(codeCandidate, activeList),
           incoming.providerMessageId,
         );
         return { status: "clarified", receiptId: pending.id };
@@ -795,9 +1177,10 @@ async function handleTextClarification(
         incoming.providerMessageId,
       );
     } else if (!nextCostCenterId) {
+      const activeList = await listActiveCostCenters(deps.supabase, staff.org_id);
       await deps.adapter.sendText(
         incoming.chatId,
-        BOT_MESSAGES.missingCostCenter(pending.total_amount),
+        BOT_MESSAGES.missingCostCenter(pending.total_amount, activeList),
         incoming.providerMessageId,
       );
     } else {
@@ -898,9 +1281,10 @@ async function handleTextClarification(
       incoming.providerMessageId,
     );
   } else if (!nextCostCenterId) {
+    const activeList = await listActiveCostCenters(deps.supabase, staff.org_id);
     await deps.adapter.sendText(
       incoming.chatId,
-      BOT_MESSAGES.missingCostCenter(pending.total_amount),
+      BOT_MESSAGES.missingCostCenter(pending.total_amount, activeList),
       incoming.providerMessageId,
     );
   } else if (!nextDocDate) {
@@ -962,13 +1346,26 @@ export async function processIncomingMessage(
       .eq("org_id", staff.org_id)
       .eq("id", staff.id);
 
+    const firstCmd =
+      incoming.type === "text" ? parseSlashCommand(incoming.text ?? "") : null;
+
     if (
       incoming.type === "text" &&
-      !looksLikeTextExpense(incoming.text ?? "")
+      !looksLikeTextExpense(incoming.text ?? "") &&
+      (!firstCmd || firstCmd === "/start")
     ) {
+      const activeCostCenters = await listActiveCostCenters(
+        deps.supabase,
+        staff.org_id,
+      );
       await deps.adapter.sendText(
         incoming.chatId,
-        BOT_MESSAGES.firstGreeting,
+        BOT_MESSAGES.welcome({
+          staffName: staff.name,
+          activeCostCenters,
+          assignedCostCenterId: staff.active_cost_center_id,
+          includePrivacyNotice: true,
+        }),
         incoming.providerMessageId,
       );
       await deps.supabase

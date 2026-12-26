@@ -24,6 +24,7 @@ interface MockDbResult<T = unknown> {
 
 type TableName =
   | "organizations"
+  | "members"
   | "staff"
   | "messages"
   | "receipts"
@@ -33,11 +34,15 @@ type TableName =
   | "vendors"
   | "receipt_items"
   | "audit_findings"
-  | "audit_logs";
+  | "audit_logs"
+  | "invoices"
+  | "periods"
+  | "report_templates";
 
 class InMemorySupabaseMock {
   readonly tables: Record<TableName, Row[]> = {
     organizations: [],
+    members: [],
     staff: [],
     messages: [],
     receipts: [],
@@ -48,6 +53,9 @@ class InMemorySupabaseMock {
     receipt_items: [],
     audit_findings: [],
     audit_logs: [],
+    invoices: [],
+    periods: [],
+    report_templates: [],
   };
 
   readonly uploadedFiles: Array<{
@@ -617,7 +625,8 @@ describe("M2 intake pipeline integration", () => {
         rule_id: "Q-09",
       }),
     );
-    expect(sentReplies[0]?.text).toBe(BOT_MESSAGES.missingCostCenter(185000));
+    expect(sentReplies[0]?.text).toContain("Rp185.000");
+    expect(sentReplies[0]?.text).toContain("BALI-012");
 
     const clarifyRes = await processIncomingMessage(
       deps,
@@ -737,27 +746,98 @@ describe("M2 intake pipeline integration", () => {
     expect(sentReplies[0]?.text).toContain("✅ Tercatat");
   });
 
-  it("handles /start, /trip, /status, /tips, and dashboard-only slash commands", async () => {
+  it("handles distinct /start, /help, /tips, /trip, /status, /summary, role-aware finance commands, and human casual replies", async () => {
     const deps: PipelineDeps = {
       supabase: db.asSupabaseClient(),
       adapter,
     };
 
+    // 1. /start: sapaan hangat personal + tampilkan kode trip aktif, TANPA daftar /start
     await processIncomingMessage(deps, createTextIncoming(201, "/start"));
-    expect(sentReplies[0]?.text).toContain("/trip");
-    expect(sentReplies[0]?.text).toContain("/status");
-    expect(sentReplies[0]?.text).toContain("/voice");
+    const startReply = sentReplies[0]?.text ?? "";
+    expect(startReply).toContain("Halo Made!");
+    expect(startReply).toContain("BALI-012");
+    expect(startReply).not.toContain("/start");
+    expect(startReply).toContain("/help");
 
-    await processIncomingMessage(deps, createTextIncoming(202, "/trip"));
-    expect(sentReplies[1]?.text).toContain("BALI-012");
+    // 2. /help: berbeda dari /start & /tips, terkategorisasi, mencakup /invoice /report /close /summary, tanpa /start
+    await processIncomingMessage(deps, createTextIncoming(202, "/help"));
+    const helpReply = sentReplies[1]?.text ?? "";
+    expect(helpReply).not.toBe(startReply);
+    expect(helpReply).not.toContain("/start");
+    expect(helpReply).toContain("Catat Pengeluaran");
+    expect(helpReply).toContain("Cek Nota & Trip");
+    expect(helpReply).toContain("Keuangan & Laporan");
+    expect(helpReply).toContain("/summary");
+    expect(helpReply).toContain("/invoice");
+    expect(helpReply).toContain("/report");
+    expect(helpReply).toContain("/close");
+    expect(helpReply).toContain("/tips");
 
-    await processIncomingMessage(deps, createTextIncoming(203, "/status"));
-    expect(sentReplies[2]?.text).toContain("belum pernah kirim nota");
+    // 3. /tips: fokus kualitas bukti, berbeda dari /help
+    await processIncomingMessage(deps, createTextIncoming(203, "/tips"));
+    const tipsReply = sentReplies[2]?.text ?? "";
+    expect(tipsReply).not.toBe(helpReply);
+    expect(tipsReply).toContain("langsung kebaca akurat");
 
-    await processIncomingMessage(deps, createTextIncoming(204, "/tips"));
-    expect(sentReplies[3]?.text).toContain("Tips kirim nota");
+    // 4. /trip & /status & /summary untuk staf lapangan
+    await processIncomingMessage(deps, createTextIncoming(204, "/trip"));
+    expect(sentReplies[3]?.text).toContain("BALI-012");
 
-    await processIncomingMessage(deps, createTextIncoming(205, "/summary"));
-    expect(sentReplies[4]?.text).toContain("dashboard web Closr");
+    await processIncomingMessage(deps, createTextIncoming(205, "/status"));
+    expect(sentReplies[4]?.text).toContain("belum pernah kirim nota");
+
+    await processIncomingMessage(deps, createTextIncoming(206, "/summary"));
+    expect(sentReplies[5]?.text).toContain("Belum ada nota");
+
+    // 5. /invoice /report /close untuk staf biasa (bukan member dashboard)
+    await processIncomingMessage(deps, createTextIncoming(207, "/invoice"));
+    expect(sentReplies[6]?.text).toContain("tim keuangan & pemilik usaha");
+
+    await processIncomingMessage(deps, createTextIncoming(208, "/report"));
+    expect(sentReplies[7]?.text).toContain("dashboard web Closr");
+
+    await processIncomingMessage(deps, createTextIncoming(209, "/close"));
+    expect(sentReplies[8]?.text).toContain("dashboard web Closr");
+
+    // 6. Sapaan santai & ucapan terima kasih tidak membuang pesan onboarding panjang
+    await processIncomingMessage(deps, createTextIncoming(210, "Halo"));
+    expect(sentReplies[9]?.text).toContain("Halo Made!");
+    expect(sentReplies[9]?.text).not.toBe(startReply);
+
+    await processIncomingMessage(deps, createTextIncoming(211, "Makasih"));
+    expect(sentReplies[10]?.text).toContain("Sama-sama");
+
+    // 7. Jika nomor pengirim juga terdaftar di members (Owner/Finance), /invoice, /report, /close memberi ringkasan live
+    db.tables.members.push({
+      id: "member-owner-1",
+      org_id: "org-1",
+      role: "owner",
+      full_name: "Made Owner",
+      phone: "6281200000101",
+    });
+    db.tables.invoices.push({
+      id: "inv-1",
+      org_id: "org-1",
+      status: "approved",
+      amount: 8000000,
+      issued_date: "2026-12-20",
+    });
+    db.tables.periods.push({
+      id: "per-1",
+      org_id: "org-1",
+      month: "2026-11",
+      status: "closed",
+    });
+
+    await processIncomingMessage(deps, createTextIncoming(212, "/invoice"));
+    expect(sentReplies[11]?.text).toContain("Rp8.000.000");
+    expect(sentReplies[11]?.text).toContain("Disetujui");
+
+    await processIncomingMessage(deps, createTextIncoming(213, "/report"));
+    expect(sentReplies[12]?.text).toContain("Ringkasan keuangan sementara");
+
+    await processIncomingMessage(deps, createTextIncoming(214, "/close"));
+    expect(sentReplies[13]?.text).toContain("Status tutup buku");
   });
 });
