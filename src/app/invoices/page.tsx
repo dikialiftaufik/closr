@@ -1,8 +1,8 @@
+import { InvoiceManager } from "@/app/invoices/invoice-manager";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { requireMember } from "@/db/auth";
 import { createServerSupabaseClient } from "@/db/supabase-server";
 import type { CostCenterRow, InvoiceRow } from "@/db/types";
-import { InvoiceManager } from "@/app/invoices/invoice-manager";
 
 export default async function InvoicesPage() {
   const auth = await requireMember();
@@ -41,15 +41,6 @@ export default async function InvoicesPage() {
       activeNav="invoices"
       pendingReviewCount={reviewCountRes.count ?? 0}
     >
-      <div>
-        <h1 className="text-xl font-semibold text-foreground">
-          Pendapatan & Invoice
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Catat tagihan DP, pelunasan, atau tambahan per trip/vila dan setujui agar masuk perhitungan laba-rugi.
-        </p>
-      </div>
-
       <InvoiceManager costCenters={costCenters} invoices={invoices} />
     </DashboardShell>
   );

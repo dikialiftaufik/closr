@@ -67,14 +67,14 @@ export function RupiahInput({
   return (
     <div
       className={cn(
-        "flex items-center overflow-hidden rounded-lg border border-slate-300 bg-surface transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20",
-        disabled && "bg-slate-50 opacity-70",
+        "flex h-9 items-center overflow-hidden rounded-lg border border-input bg-card transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20",
+        disabled && "bg-muted/50 opacity-70",
         className,
       )}
     >
       <span
         aria-hidden="true"
-        className="select-none border-r border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-600"
+        className="flex h-full select-none items-center border-r border-border bg-muted/60 px-3 text-xs font-semibold text-muted-foreground"
       >
         Rp
       </span>
@@ -91,7 +91,7 @@ export function RupiahInput({
         required={required}
         disabled={disabled}
         aria-describedby={ariaDescribedBy}
-        className="w-full bg-transparent px-3 py-2 text-right text-sm font-medium tabular-nums text-foreground placeholder:text-slate-400 focus:outline-none"
+        className="h-full w-full bg-transparent px-3 text-right text-sm font-medium tabular-nums text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
       />
     </div>
   );

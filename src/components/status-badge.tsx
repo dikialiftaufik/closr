@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import type { ReceiptStatus } from "@/db/types";
 import { cn } from "@/lib/utils";
 
@@ -14,15 +15,15 @@ export const RECEIPT_STATUS_LABELS: Record<ReceiptStatus, string> = {
 };
 
 const STATUS_STYLES: Record<ReceiptStatus, string> = {
-  received: "border-slate-200 bg-slate-100 text-slate-700",
-  extracting: "border-blue-200 bg-blue-50 text-blue-800",
-  auto_recorded: "border-green-200 bg-green-50 text-success",
-  needs_clarification: "border-amber-200 bg-warning-bg text-warning",
-  needs_review: "border-orange-200 bg-orange-50 text-orange-800",
-  approved: "border-green-200 bg-green-50 text-success",
-  rejected: "border-red-200 bg-red-50 text-danger",
-  revision_requested: "border-amber-200 bg-warning-bg text-warning",
-  failed: "border-red-200 bg-red-50 text-danger",
+  received: "border-border bg-muted text-muted-foreground",
+  extracting: "border-primary/20 bg-accent text-primary",
+  auto_recorded: "border-success/25 bg-success-bg text-success",
+  needs_clarification: "border-warning/25 bg-warning-bg text-warning",
+  needs_review: "border-warning/30 bg-warning-bg text-warning",
+  approved: "border-success/25 bg-success-bg text-success",
+  rejected: "border-danger/25 bg-danger-bg text-danger",
+  revision_requested: "border-warning/25 bg-warning-bg text-warning",
+  failed: "border-danger/25 bg-danger-bg text-danger",
 };
 
 export function StatusBadge({
@@ -33,14 +34,15 @@ export function StatusBadge({
   className?: string;
 }) {
   return (
-    <span
+    <Badge
+      variant="outline"
       className={cn(
-        "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium",
+        "rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap",
         STATUS_STYLES[status],
         className,
       )}
     >
       {RECEIPT_STATUS_LABELS[status]}
-    </span>
+    </Badge>
   );
 }

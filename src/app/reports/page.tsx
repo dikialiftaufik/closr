@@ -1,4 +1,9 @@
+import Link from "next/link";
+import { FileSpreadsheet } from "lucide-react";
+import { ReportViewer } from "@/app/reports/report-viewer";
 import { DashboardShell } from "@/components/dashboard-shell";
+import { PageHeader } from "@/components/layout/page-header";
+import { Button } from "@/components/ui/button";
 import { requireMember } from "@/db/auth";
 import {
   listReportTemplates,
@@ -7,7 +12,6 @@ import {
 import { createServerSupabaseClient } from "@/db/supabase-server";
 import { buildReportDataset } from "@/domain/reports";
 import { buildBuiltinReportTable } from "@/lib/excel-reports";
-import { ReportViewer } from "@/app/reports/report-viewer";
 
 export default async function ReportsPage() {
   const auth = await requireMember();
@@ -49,14 +53,18 @@ export default async function ReportsPage() {
       activeNav="reports"
       pendingReviewCount={reviewCountRes.count ?? 0}
     >
-      <div>
-        <h1 className="text-xl font-semibold text-foreground">
-          Laporan Keuangan
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Pilih template bawaan atau template perusahaan yang sudah disetujui, saring menurut periode dan trip atau vila, lalu pratinjau sebelum mengunduh.
-        </p>
-      </div>
+      <PageHeader
+        title="Laporan Keuangan"
+        description="Pilih template bawaan atau template perusahaan yang sudah disetujui, saring menurut periode dan trip atau vila, lalu pratinjau sebelum mengunduh."
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/templates">
+              <FileSpreadsheet className="size-4" aria-hidden="true" />
+              <span>Kelola Template</span>
+            </Link>
+          </Button>
+        }
+      />
 
       <ReportViewer
         availablePeriods={sourceData.availablePeriods}

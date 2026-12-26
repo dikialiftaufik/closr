@@ -2,12 +2,24 @@ import Link from "next/link";
 import { AlertCircle, ArrowRight, CheckCircle2 } from "lucide-react";
 import { PeriodClosingPanel } from "@/app/closing/period-closing-panel";
 import { DashboardShell } from "@/components/dashboard-shell";
+import { PageHeader } from "@/components/layout/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import { requireMember } from "@/db/auth";
 import { createServerSupabaseClient } from "@/db/supabase-server";
 import {
   buildPeriodClosingChecklist,
   collectAvailablePeriodMonths,
   extractJakartaPeriodMonth,
+  formatPeriodMonthLabel,
   isValidPeriodMonth,
   type PeriodStatus,
 } from "@/domain/periods";
@@ -236,20 +248,28 @@ export default async function ClosingPage({
     },
   ];
 
+  const cleanChecksCount = checklistItems.filter((item) => item.count === 0).length;
+  const totalChecksCount = checklistItems.length;
+  const readinessPct =
+    periodStatus === "closed"
+      ? 100
+      : Math.round((cleanChecksCount / totalChecksCount) * 100);
+  const totalPendingIssues = checklistItems.reduce(
+    (sum, item) => sum + item.count,
+    0,
+  );
+  const selectedMonthLabel = formatPeriodMonthLabel(selectedMonth);
+
   return (
     <DashboardShell
       auth={auth}
       activeNav="closing"
       pendingReviewCount={reviewCountRes.count ?? 0}
     >
-      <div>
-        <h1 className="text-xl font-semibold text-foreground">
-          Tutup Buku & Penguncian Periode
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Pastikan seluruh nota, mutasi rekening, dan invoice pada periode berjalan sudah bersih, lalu tutup periode agar data terkunci.
-        </p>
-      </div>
+      <PageHeader
+        title="Tutup Buku & Penguncian Periode"
+        description="Pastikan seluruh nota, mutasi rekening, dan invoice pada periode berjalan sudah bersih, lalu tutup periode agar data terkunci."
+      />
 
       <PeriodClosingPanel
         selectedMonth={selectedMonth}
@@ -266,69 +286,106 @@ export default async function ClosingPage({
         closedMonthsList={closedMonthsList}
       />
 
-      <div className="space-y-4">
+      <Card className="gap-4 py-5">
+        <CardHeader className="pb-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col gap-1">
+              <CardTitle className="text-base">
+                Kesiapan Tutup Buku · {selectedMonthLabel}
+              </CardTitle>
+              <CardDescription>
+                {periodStatus === "closed"
+                  ? "Seluruh pemeriksaan selesai dan periode telah dikunci."
+                  : totalPendingIssues === 0
+                    ? "Semua 4 pemeriksaan daftar periksa sudah bersih."
+                    : `${cleanChecksCount} dari ${totalChecksCount} bagian bersih · ${totalPendingIssues} item perlu ditindaklanjuti.`}
+              </CardDescription>
+            </div>
+            <Badge
+              variant="secondary"
+              className="font-semibold tabular-nums"
+            >
+              {readinessPct}% Siap
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <Progress value={readinessPct} aria-label="Kesiapan tutup buku" />
+        </CardContent>
+      </Card>
+
+      <div className="flex flex-col gap-4">
         {checklistItems.map((section) => {
           const isClean = section.count === 0;
           return (
-            <section
-              key={section.key}
-              className="rounded-xl border border-slate-200 bg-surface p-5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  {isClean ? (
-                    <CheckCircle2
-                      className="h-5 w-5 shrink-0 text-success"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <AlertCircle
-                      className="h-5 w-5 shrink-0 text-warning"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <div>
-                    <h2 className="text-sm font-semibold text-foreground">
-                      {section.title}
-                    </h2>
-                    <p className="text-xs text-slate-600">
-                      {isClean
-                        ? "Bersih (0 item)"
-                        : `${section.count} item perlu ditindaklanjuti`}
-                    </p>
+            <Card key={section.key} className="gap-4 py-5">
+              <CardHeader className="pb-0">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    {isClean ? (
+                      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-success-bg text-success">
+                        <CheckCircle2 className="size-4" aria-hidden="true" />
+                      </span>
+                    ) : (
+                      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-warning-bg text-warning">
+                        <AlertCircle className="size-4" aria-hidden="true" />
+                      </span>
+                    )}
+                    <div className="flex flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CardTitle className="text-sm">{section.title}</CardTitle>
+                        <Badge
+                          className={
+                            isClean
+                              ? "border-emerald-200 bg-success-bg text-success"
+                              : "border-amber-200 bg-warning-bg text-warning tabular-nums"
+                          }
+                        >
+                          {isClean ? "Bersih (0)" : `${section.count} Perlu Tindak Lanjut`}
+                        </Badge>
+                      </div>
+                      <CardDescription className="text-xs">
+                        {isClean
+                          ? "Tidak ada masalah tersisa di kategori ini."
+                          : `Menampilkan ${section.details.length} dari ${section.count} item terkait.`}
+                      </CardDescription>
+                    </div>
                   </div>
-                </div>
 
-                {!isClean && periodStatus === "open" && (
-                  <Link
-                    href={section.href}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-primary hover:bg-slate-50"
-                  >
-                    <span>{section.actionLabel}</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Link>
-                )}
-              </div>
+                  {!isClean && periodStatus === "open" && (
+                    <Button variant="outline" size="sm" asChild>
+                      <Link href={section.href}>
+                        <span>{section.actionLabel}</span>
+                        <ArrowRight className="size-3.5" aria-hidden="true" />
+                      </Link>
+                    </Button>
+                  )}
+                </div>
+              </CardHeader>
 
               {section.details.length > 0 && (
-                <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100 pt-2">
-                  {section.details.map((d) => (
-                    <li
-                      key={d.id}
-                      className="flex items-center justify-between gap-2 py-2 text-xs"
-                    >
-                      <Link
-                        href={d.href}
-                        className="font-medium text-slate-700 hover:text-primary hover:underline"
+                <CardContent className="pt-0">
+                  <ul className="divide-y divide-border border-t border-border pt-2">
+                    {section.details.map((d) => (
+                      <li
+                        key={d.id}
+                        className="flex items-center justify-between gap-3 py-2.5 text-xs"
                       >
-                        {d.label}
-                      </Link>
-                      <span className="tabular-nums text-slate-700">{d.value}</span>
-                    </li>
-                  ))}
-                </ul>
+                        <Link
+                          href={d.href}
+                          className="font-medium text-foreground transition-colors hover:text-primary hover:underline"
+                        >
+                          {d.label}
+                        </Link>
+                        <span className="shrink-0 font-medium tabular-nums text-right text-foreground">
+                          {d.value}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
               )}
-            </section>
+            </Card>
           );
         })}
       </div>

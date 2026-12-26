@@ -1,4 +1,5 @@
 import { AlertTriangle, CheckCircle2, OctagonAlert } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import type { ReceiptFlag } from "@/db/types";
 import { cn } from "@/lib/utils";
 
@@ -12,17 +13,17 @@ const FLAG_CONFIG: Record<
 > = {
   green: {
     label: "Aman",
-    className: "border-success/30 bg-green-50 text-success",
+    className: "border-success/25 bg-success-bg text-success hover:bg-success-bg",
     Icon: CheckCircle2,
   },
   yellow: {
     label: "Perlu Cek",
-    className: "border-warning/30 bg-warning-bg text-warning",
+    className: "border-warning/25 bg-warning-bg text-warning hover:bg-warning-bg",
     Icon: AlertTriangle,
   },
   red: {
     label: "Risiko Tinggi",
-    className: "border-danger/30 bg-red-50 text-danger",
+    className: "border-danger/25 bg-danger-bg text-danger hover:bg-danger-bg",
     Icon: OctagonAlert,
   },
 };
@@ -36,15 +37,16 @@ export function FlagBadge({ flag, className }: FlagBadgeProps) {
   const { label, className: toneClass, Icon } = FLAG_CONFIG[flag];
 
   return (
-    <span
+    <Badge
+      variant="outline"
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
+        "gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
         toneClass,
         className,
       )}
     >
-      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
       <span>{label}</span>
-    </span>
+    </Badge>
   );
 }

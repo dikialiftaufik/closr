@@ -5,13 +5,16 @@ import { useRouter } from "next/navigation";
 import {
   BookOpen,
   Building,
-  CheckCircle2,
-  PlusCircle,
+  Info,
+  Pencil,
+  Plus,
   Save,
   Sliders,
   Tag,
+  UserCheck,
   Users,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   createCostCenterAction,
   updateAuditThresholdsAction,
@@ -19,6 +22,37 @@ import {
   upsertStaffAction,
 } from "@/app/actions/m6-actions";
 import { RupiahInput } from "@/components/rupiah-input";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { CostCenterRow, OrganizationSettings } from "@/db/types";
 import { formatDateId, formatRupiah } from "@/lib/format";
 
@@ -80,8 +114,12 @@ export function SettingsManager({
 }: SettingsManagerProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Dialog states
+  const [staffDialogOpen, setStaffDialogOpen] = useState(false);
+  const [ccDialogOpen, setCcDialogOpen] = useState(false);
+  const [rpDialogOpen, setRpDialogOpen] = useState(false);
+  const [confirmThresholdOpen, setConfirmThresholdOpen] = useState(false);
 
   // Staff form
   const [editingStaffId, setEditingStaffId] = useState<string | undefined>(
@@ -115,19 +153,7 @@ export function SettingsManager({
   const [settings, setSettings] = useState<OrganizationSettings>(initialSettings);
   const [thresholdReason, setThresholdReason] = useState("");
 
-  function loadStaffForEdit(staff: StaffItem) {
-    setEditingStaffId(staff.id);
-    setStaffName(staff.name);
-    setStaffPhone(staff.phone);
-    setStaffTelegramId(staff.telegram_user_id ?? "");
-    setStaffCostCenterId(staff.active_cost_center_id ?? "");
-    setStaffActive(staff.is_active);
-    setStaffReason("");
-    setErrorMsg(null);
-    setSuccessMsg(null);
-  }
-
-  function resetStaffForm() {
+  function openNewStaffDialog() {
     setEditingStaffId(undefined);
     setStaffName("");
     setStaffPhone("");
@@ -135,12 +161,22 @@ export function SettingsManager({
     setStaffCostCenterId("");
     setStaffActive(true);
     setStaffReason("");
+    setStaffDialogOpen(true);
+  }
+
+  function openEditStaffDialog(staff: StaffItem) {
+    setEditingStaffId(staff.id);
+    setStaffName(staff.name);
+    setStaffPhone(staff.phone);
+    setStaffTelegramId(staff.telegram_user_id ?? "");
+    setStaffCostCenterId(staff.active_cost_center_id ?? "");
+    setStaffActive(staff.is_active);
+    setStaffReason("");
+    setStaffDialogOpen(true);
   }
 
   function handleSaveStaff(e: React.FormEvent) {
     e.preventDefault();
-    setErrorMsg(null);
-    setSuccessMsg(null);
     startTransition(async () => {
       const res = await upsertStaffAction({
         staffId: editingStaffId,
@@ -152,19 +188,28 @@ export function SettingsManager({
         reason: staffReason,
       });
       if (!res.ok) {
-        setErrorMsg(res.error ?? "Gagal menyimpan data staf.");
+        toast.error(res.error ?? "Gagal menyimpan data staf.");
         return;
       }
-      resetStaffForm();
-      setSuccessMsg("Data staf lapangan berhasil disimpan ke jejak audit.");
+      setStaffDialogOpen(false);
+      setEditingStaffId(undefined);
+      toast.success("Data staf lapangan berhasil disimpan ke jejak audit.");
       router.refresh();
     });
   }
 
+  function openNewCcDialog() {
+    setCcType("trip");
+    setCcCode("");
+    setCcName("");
+    setCcStartDate("");
+    setCcEndDate("");
+    setCcReason("");
+    setCcDialogOpen(true);
+  }
+
   function handleCreateCostCenter(e: React.FormEvent) {
     e.preventDefault();
-    setErrorMsg(null);
-    setSuccessMsg(null);
     startTransition(async () => {
       const res = await createCostCenterAction({
         type: ccType,
@@ -175,25 +220,33 @@ export function SettingsManager({
         reason: ccReason,
       });
       if (!res.ok) {
-        setErrorMsg(res.error ?? "Gagal menambah trip/vila.");
+        toast.error(res.error ?? "Gagal menambah trip/vila.");
         return;
       }
+      setCcDialogOpen(false);
       setCcCode("");
       setCcName("");
       setCcStartDate("");
       setCcEndDate("");
       setCcReason("");
-      setSuccessMsg("Trip/vila baru berhasil ditambahkan.");
+      toast.success("Trip/vila baru berhasil ditambahkan.");
       router.refresh();
     });
   }
 
+  function openNewRefPriceDialog() {
+    setRpName("");
+    setRpUnit("galon");
+    setRpPrice(null);
+    setRpValidFrom(new Date().toISOString().slice(0, 10));
+    setRpReason("");
+    setRpDialogOpen(true);
+  }
+
   function handleSaveRefPrice(e: React.FormEvent) {
     e.preventDefault();
-    setErrorMsg(null);
-    setSuccessMsg(null);
     if (!rpPrice || rpPrice <= 0) {
-      setErrorMsg("Masukkan harga acuan lebih dari Rp0.");
+      toast.error("Masukkan harga acuan lebih dari Rp0.");
       return;
     }
     startTransition(async () => {
@@ -205,32 +258,41 @@ export function SettingsManager({
         reason: rpReason,
       });
       if (!res.ok) {
-        setErrorMsg(res.error ?? "Gagal menyimpan harga acuan.");
+        toast.error(res.error ?? "Gagal menyimpan harga acuan.");
         return;
       }
+      setRpDialogOpen(false);
       setRpName("");
       setRpPrice(null);
       setRpReason("");
-      setSuccessMsg("Harga acuan berhasil ditambahkan.");
+      toast.success("Harga acuan berhasil ditambahkan.");
       router.refresh();
     });
   }
 
-  function handleSaveThresholds(e: React.FormEvent) {
+  function handleThresholdSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setErrorMsg(null);
-    setSuccessMsg(null);
+    if (!thresholdReason.trim()) {
+      toast.error("Alasan perubahan ambang audit wajib diisi.");
+      return;
+    }
+    setConfirmThresholdOpen(true);
+  }
+
+  function handleConfirmSaveThresholds() {
     startTransition(async () => {
       const res = await updateAuditThresholdsAction({
         settings,
         reason: thresholdReason,
       });
       if (!res.ok) {
-        setErrorMsg(res.error ?? "Gagal menyimpan ambang audit.");
+        setConfirmThresholdOpen(false);
+        toast.error(res.error ?? "Gagal menyimpan ambang audit.");
         return;
       }
+      setConfirmThresholdOpen(false);
       setThresholdReason("");
-      setSuccessMsg("Ambang aturan audit berhasil diperbarui.");
+      toast.success("Ambang aturan audit berhasil diperbarui.");
       router.refresh();
     });
   }
@@ -238,171 +300,683 @@ export function SettingsManager({
   const ccCodeMap = new Map(costCenters.map((c) => [c.id, c.code]));
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       {!isOwner && (
-        <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
-          Mode baca saja: hanya Pemilik Usaha yang dapat mengubah staf, trip/vila, harga acuan, atau ambang audit.
-        </div>
+        <Alert className="border-border bg-muted/50">
+          <Info className="size-4 text-muted-foreground" aria-hidden="true" />
+          <AlertDescription className="text-xs">
+            Mode baca saja: hanya Pemilik Usaha yang dapat mengubah staf, trip/vila, harga acuan, atau ambang audit.
+          </AlertDescription>
+        </Alert>
       )}
 
-      {errorMsg && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-danger"
-        >
-          {errorMsg}
-        </div>
-      )}
+      <Tabs defaultValue="staff" className="w-full gap-5">
+        <TabsList className="h-auto w-full flex-wrap justify-start gap-1 p-1 sm:w-fit">
+          <TabsTrigger value="staff" className="gap-1.5 px-3 py-1.5">
+            <Users className="size-3.5" aria-hidden="true" />
+            <span>Staf &amp; Pengguna</span>
+          </TabsTrigger>
+          <TabsTrigger value="cost-centers" className="gap-1.5 px-3 py-1.5">
+            <Building className="size-3.5" aria-hidden="true" />
+            <span>Trip &amp; Vila</span>
+          </TabsTrigger>
+          <TabsTrigger value="pricing-coa" className="gap-1.5 px-3 py-1.5">
+            <Tag className="size-3.5" aria-hidden="true" />
+            <span>Harga Acuan &amp; COA</span>
+          </TabsTrigger>
+          <TabsTrigger value="thresholds" className="gap-1.5 px-3 py-1.5">
+            <Sliders className="size-3.5" aria-hidden="true" />
+            <span>Ambang Audit</span>
+          </TabsTrigger>
+        </TabsList>
 
-      {successMsg && (
-        <div
-          role="status"
-          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-success"
-        >
-          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{successMsg}</span>
-        </div>
-      )}
+        {/* Tab 1: Staf & Pengguna */}
+        <TabsContent value="staff" className="flex flex-col gap-6">
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b border-border py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Users className="size-4 text-primary" aria-hidden="true" />
+                    <span>Staf Lapangan ({staffList.length})</span>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Staf yang terdaftar bisa mengirim foto nota, PDF, voice note, atau teks langsung lewat chat tanpa akun dashboard.
+                  </CardDescription>
+                </div>
 
-      {/* 1. Staf Lapangan */}
-      <section className="rounded-xl border border-slate-200 bg-surface p-5">
-        <div className="flex items-center gap-2">
-          <Users className="h-4 w-4 text-primary" aria-hidden="true" />
-          <h2 className="text-base font-semibold text-foreground">
-            Staf Lapangan ({staffList.length})
-          </h2>
-        </div>
-        <p className="mt-1 text-xs text-slate-600">
-          Staf yang terdaftar bisa mengirim foto nota, PDF, voice note, atau teks langsung lewat chat tanpa akun dashboard.
-        </p>
+                {isOwner && (
+                  <Button type="button" size="sm" onClick={openNewStaffDialog}>
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>Tambah Staf</span>
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
 
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs sm:text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                <th className="px-3 py-2.5">Nama</th>
-                <th className="px-3 py-2.5">No. Telepon</th>
-                <th className="px-3 py-2.5">ID Telegram</th>
-                <th className="px-3 py-2.5">Trip / Vila Aktif</th>
-                <th className="px-3 py-2.5">Status</th>
-                {isOwner && <th className="px-3 py-2.5 text-right">Aksi</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {staffList.map((s) => (
-                <tr key={s.id}>
-                  <td className="px-3 py-2.5 font-medium text-foreground">
-                    {s.name}
-                  </td>
-                  <td className="px-3 py-2.5 tabular-nums text-slate-700">
-                    {s.phone}
-                  </td>
-                  <td className="px-3 py-2.5 tabular-nums text-slate-700">
-                    {s.telegram_user_id ?? "—"}
-                  </td>
-                  <td className="px-3 py-2.5 text-slate-700">
-                    {s.active_cost_center_id
-                      ? (ccCodeMap.get(s.active_cost_center_id) ?? "—")
-                      : "—"}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <span
-                      className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                        s.is_active
-                          ? "bg-emerald-50 text-success"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {s.is_active ? "Aktif" : "Nonaktif"}
-                    </span>
-                  </td>
-                  {isOwner && (
-                    <td className="px-3 py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => loadStaffForEdit(s)}
-                        className="text-xs font-medium text-primary hover:underline"
-                      >
-                        Ubah
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            <CardContent className="p-0">
+              {staffList.length === 0 ? (
+                <EmptyState
+                  Icon={Users}
+                  title="Belum ada staf lapangan"
+                  description="Tambahkan staf lapangan agar pengiriman nota dari chat dapat dikenali otomatis."
+                  action={
+                    isOwner ? (
+                      <Button size="sm" onClick={openNewStaffDialog}>
+                        <Plus className="size-4" aria-hidden="true" />
+                        <span>Tambah Staf</span>
+                      </Button>
+                    ) : undefined
+                  }
+                  className="rounded-none border-0 py-12"
+                />
+              ) : (
+                <Table>
+                  <TableHeader className="bg-muted/40">
+                    <TableRow>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Nama
+                      </TableHead>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        No. Telepon
+                      </TableHead>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        ID Telegram
+                      </TableHead>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Trip / Vila Aktif
+                      </TableHead>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Status
+                      </TableHead>
+                      {isOwner && (
+                        <TableHead className="px-4 text-right text-xs font-medium text-muted-foreground">
+                          Aksi
+                        </TableHead>
+                      )}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {staffList.map((s) => (
+                      <TableRow key={s.id}>
+                        <TableCell className="px-4 py-3 font-medium text-foreground">
+                          {s.name}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 tabular-nums text-foreground/85">
+                          {s.phone}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 tabular-nums text-muted-foreground">
+                          {s.telegram_user_id ?? "—"}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 text-foreground/85">
+                          {s.active_cost_center_id ? (
+                            <Badge variant="outline" className="font-mono text-xs">
+                              {ccCodeMap.get(s.active_cost_center_id) ?? "—"}
+                            </Badge>
+                          ) : (
+                            "—"
+                          )}
+                        </TableCell>
+                        <TableCell className="px-4 py-3">
+                          {s.is_active ? (
+                            <Badge className="border-emerald-200 bg-success-bg text-success">
+                              Aktif
+                            </Badge>
+                          ) : (
+                            <Badge variant="secondary">Nonaktif</Badge>
+                          )}
+                        </TableCell>
+                        {isOwner && (
+                          <TableCell className="px-4 py-3 text-right">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openEditStaffDialog(s)}
+                            >
+                              <Pencil className="size-3.5" aria-hidden="true" />
+                              <span>Ubah</span>
+                            </Button>
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
 
-        {isOwner && (
-          <form
-            onSubmit={handleSaveStaff}
-            className="mt-5 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-3"
-          >
-            <div>
-              <label
-                htmlFor="staff-name"
-                className="block text-xs font-medium text-slate-700"
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b border-border py-4">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <UserCheck className="size-4 text-primary" aria-hidden="true" />
+                <span>Pengguna Dashboard ({members.length})</span>
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Akun yang memiliki akses masuk ke dashboard pengelolaan keuangan.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              {members.length === 0 ? (
+                <EmptyState
+                  Icon={UserCheck}
+                  title="Belum ada pengguna dashboard"
+                  className="rounded-none border-0 py-10"
+                />
+              ) : (
+                <Table>
+                  <TableHeader className="bg-muted/40">
+                    <TableRow>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Nama Lengkap
+                      </TableHead>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        No. Telepon
+                      </TableHead>
+                      <TableHead className="px-4 text-right text-xs font-medium text-muted-foreground">
+                        Peran
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {members.map((m) => (
+                      <TableRow key={m.id}>
+                        <TableCell className="px-4 py-3 font-medium text-foreground">
+                          {m.full_name}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 tabular-nums text-muted-foreground">
+                          {m.phone ?? "—"}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 text-right">
+                          <Badge
+                            variant={m.role === "owner" ? "default" : "secondary"}
+                          >
+                            {m.role === "owner"
+                              ? "Pemilik Usaha"
+                              : "Admin Keuangan"}
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Tab 2: Trip & Vila */}
+        <TabsContent value="cost-centers" className="flex flex-col gap-6">
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b border-border py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Building className="size-4 text-primary" aria-hidden="true" />
+                    <span>Daftar Trip &amp; Vila ({costCenters.length})</span>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Unit operasional untuk mengelompokkan biaya nota, invoice, dan anggaran.
+                  </CardDescription>
+                </div>
+
+                {isOwner && (
+                  <Button type="button" size="sm" onClick={openNewCcDialog}>
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>Tambah Trip/Vila</span>
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
+
+            <CardContent className="p-0">
+              {costCenters.length === 0 ? (
+                <EmptyState
+                  Icon={Building}
+                  title="Belum ada trip atau vila"
+                  description="Tambahkan trip atau vila untuk mulai mencatat pengeluaran per unit."
+                  action={
+                    isOwner ? (
+                      <Button size="sm" onClick={openNewCcDialog}>
+                        <Plus className="size-4" aria-hidden="true" />
+                        <span>Tambah Trip/Vila</span>
+                      </Button>
+                    ) : undefined
+                  }
+                  className="rounded-none border-0 py-12"
+                />
+              ) : (
+                <Table>
+                  <TableHeader className="bg-muted/40">
+                    <TableRow>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Kode
+                      </TableHead>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Nama
+                      </TableHead>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Jenis
+                      </TableHead>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Periode Trip
+                      </TableHead>
+                      <TableHead className="px-4 text-right text-xs font-medium text-muted-foreground">
+                        Status
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {costCenters.map((cc) => (
+                      <TableRow key={cc.id}>
+                        <TableCell className="px-4 py-3 font-mono text-xs font-semibold text-foreground">
+                          {cc.code}
+                        </TableCell>
+                        <TableCell className="whitespace-normal px-4 py-3 font-medium text-foreground">
+                          {cc.name}
+                        </TableCell>
+                        <TableCell className="px-4 py-3">
+                          <Badge variant="outline">
+                            {cc.type === "villa" ? "Vila" : "Trip"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="px-4 py-3 tabular-nums text-muted-foreground">
+                          {cc.start_date && cc.end_date
+                            ? `${formatDateId(cc.start_date)} – ${formatDateId(cc.end_date)}`
+                            : "Bulanan / Berjalan"}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 text-right">
+                          {cc.is_active ? (
+                            <Badge className="border-emerald-200 bg-success-bg text-success">
+                              Aktif
+                            </Badge>
+                          ) : (
+                            <Badge variant="secondary">Nonaktif</Badge>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Tab 3: Harga Acuan & COA */}
+        <TabsContent value="pricing-coa" className="flex flex-col gap-6">
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b border-border py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Tag className="size-4 text-primary" aria-hidden="true" />
+                    <span>Harga Acuan ({referencePrices.length})</span>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Dipakai aturan audit selisih harga (M-01 &amp; M-02) sebagai pembanding harga wajar per satuan barang.
+                  </CardDescription>
+                </div>
+
+                {isOwner && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={openNewRefPriceDialog}
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>Tambah Harga Acuan</span>
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
+
+            <CardContent className="p-0">
+              {referencePrices.length === 0 ? (
+                <EmptyState
+                  Icon={Tag}
+                  title="Belum ada harga acuan"
+                  description="Tambahkan harga acuan barang untuk membantu pengecekan kewajaran harga pada nota."
+                  action={
+                    isOwner ? (
+                      <Button size="sm" onClick={openNewRefPriceDialog}>
+                        <Plus className="size-4" aria-hidden="true" />
+                        <span>Tambah Harga Acuan</span>
+                      </Button>
+                    ) : undefined
+                  }
+                  className="rounded-none border-0 py-12"
+                />
+              ) : (
+                <Table>
+                  <TableHeader className="bg-muted/40">
+                    <TableRow>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Item (Normalisasi)
+                      </TableHead>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Satuan
+                      </TableHead>
+                      <TableHead className="px-4 text-right text-xs font-medium text-muted-foreground">
+                        Harga Acuan
+                      </TableHead>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Berlaku Mulai
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {referencePrices.map((rp) => (
+                      <TableRow key={rp.id}>
+                        <TableCell className="px-4 py-3 font-medium text-foreground">
+                          {rp.normalized_name}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 text-muted-foreground">
+                          {rp.unit}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 text-right font-medium tabular-nums text-foreground">
+                          {formatRupiah(Number(rp.price))}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 tabular-nums text-muted-foreground">
+                          {formatDateId(rp.valid_from)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b border-border py-4">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <BookOpen className="size-4 text-primary" aria-hidden="true" />
+                <span>Kode Akun / COA ({coaList.length})</span>
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Daftar akun pembukuan standar untuk pengelompokan kategori transaksi.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="p-0">
+              {coaList.length === 0 ? (
+                <EmptyState
+                  Icon={BookOpen}
+                  title="Belum ada kode akun"
+                  className="rounded-none border-0 py-10"
+                />
+              ) : (
+                <Table>
+                  <TableHeader className="bg-muted/40">
+                    <TableRow>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Kode
+                      </TableHead>
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                        Nama Akun
+                      </TableHead>
+                      <TableHead className="px-4 text-right text-xs font-medium text-muted-foreground">
+                        Kategori
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {coaList.map((c) => (
+                      <TableRow key={c.id}>
+                        <TableCell className="px-4 py-3 font-mono text-xs font-semibold text-primary">
+                          {c.code}
+                        </TableCell>
+                        <TableCell className="whitespace-normal px-4 py-3 font-medium text-foreground">
+                          {c.name}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 text-right">
+                          <Badge variant="outline">{c.category}</Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Tab 4: Ambang Audit */}
+        <TabsContent value="thresholds" className="flex flex-col gap-6">
+          <Card className="gap-4 py-5">
+            <CardHeader className="pb-0">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Sliders className="size-4 text-primary" aria-hidden="true" />
+                <span>Ambang Aturan Audit (D / M / B / Q)</span>
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Aturan penandaan otomatis saat nota masuk dan saat pemakaian anggaran mendekati batas.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent>
+              <form
+                onSubmit={handleThresholdSubmit}
+                className="flex flex-col gap-5"
               >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="th-markup-warn" className="text-xs">
+                      Selisih Harga Perlu Cek (%)
+                    </Label>
+                    <Input
+                      id="th-markup-warn"
+                      type="number"
+                      disabled={!isOwner}
+                      value={settings.markup_warn_pct}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          markup_warn_pct: Number(e.target.value),
+                        })
+                      }
+                      className="text-right tabular-nums"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="th-markup-red" className="text-xs">
+                      Selisih Harga Risiko Tinggi (%)
+                    </Label>
+                    <Input
+                      id="th-markup-red"
+                      type="number"
+                      disabled={!isOwner}
+                      value={settings.markup_red_pct}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          markup_red_pct: Number(e.target.value),
+                        })
+                      }
+                      className="text-right tabular-nums"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="th-markup-min" className="text-xs">
+                      Selisih Minimal Harga Acuan (Rp)
+                    </Label>
+                    <Input
+                      id="th-markup-min"
+                      type="number"
+                      disabled={!isOwner}
+                      value={settings.markup_min_diff_idr}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          markup_min_diff_idr: Number(e.target.value),
+                        })
+                      }
+                      className="text-right tabular-nums"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="th-high-value" className="text-xs">
+                      Batas Nominal Besar Q-07 (Rp)
+                    </Label>
+                    <Input
+                      id="th-high-value"
+                      type="number"
+                      disabled={!isOwner}
+                      value={settings.high_value_threshold_idr}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          high_value_threshold_idr: Number(e.target.value),
+                        })
+                      }
+                      className="text-right tabular-nums"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="th-budget-warn" className="text-xs">
+                      Anggaran Perlu Cek (%)
+                    </Label>
+                    <Input
+                      id="th-budget-warn"
+                      type="number"
+                      disabled={!isOwner}
+                      value={settings.budget_warn_pct}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          budget_warn_pct: Number(e.target.value),
+                        })
+                      }
+                      className="text-right tabular-nums"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="th-budget-red" className="text-xs">
+                      Anggaran Risiko Tinggi (%)
+                    </Label>
+                    <Input
+                      id="th-budget-red"
+                      type="number"
+                      disabled={!isOwner}
+                      value={settings.budget_red_pct}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          budget_red_pct: Number(e.target.value),
+                        })
+                      }
+                      className="text-right tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                {isOwner && (
+                  <div className="flex flex-col gap-4 border-t border-border pt-4">
+                    <div className="flex flex-col gap-1.5">
+                      <Label htmlFor="th-reason" className="text-xs">
+                        Alasan Perubahan Ambang (wajib)
+                      </Label>
+                      <Input
+                        id="th-reason"
+                        type="text"
+                        required
+                        value={thresholdReason}
+                        onChange={(e) => setThresholdReason(e.target.value)}
+                        placeholder="Contoh: Penyesuaian batas nominal tinggi musim liburan"
+                      />
+                    </div>
+
+                    <div>
+                      <Button type="submit" disabled={isPending}>
+                        <Save className="size-4" aria-hidden="true" />
+                        <span>Simpan Ambang Audit</span>
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </form>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      {/* Dialog: Tambah / Ubah Staf */}
+      <Dialog
+        open={staffDialogOpen}
+        onOpenChange={(open) => {
+          if (!isPending) setStaffDialogOpen(open);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {editingStaffId ? "Ubah Data Staf Lapangan" : "Tambah Staf Lapangan"}
+            </DialogTitle>
+            <DialogDescription>
+              Staf terdaftar dapat mengirim nota langsung dari WhatsApp atau Telegram.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSaveStaff} className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="staff-name" className="text-xs">
                 Nama Staf
-              </label>
-              <input
+              </Label>
+              <Input
                 id="staff-name"
                 type="text"
                 required
                 value={staffName}
                 onChange={(e) => setStaffName(e.target.value)}
                 placeholder="Contoh: Agus Pratama"
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
               />
             </div>
 
-            <div>
-              <label
-                htmlFor="staff-phone"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Nomor Telepon (628...)
-              </label>
-              <input
-                id="staff-phone"
-                type="text"
-                required
-                value={staffPhone}
-                onChange={(e) => setStaffPhone(e.target.value)}
-                placeholder="6281200000109"
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
-              />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="staff-phone" className="text-xs">
+                  Nomor Telepon (628...)
+                </Label>
+                <Input
+                  id="staff-phone"
+                  type="text"
+                  required
+                  value={staffPhone}
+                  onChange={(e) => setStaffPhone(e.target.value)}
+                  placeholder="6281200000109"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="staff-tg" className="text-xs">
+                  ID Telegram (opsional)
+                </Label>
+                <Input
+                  id="staff-tg"
+                  type="text"
+                  value={staffTelegramId}
+                  onChange={(e) => setStaffTelegramId(e.target.value)}
+                  placeholder="Contoh: 123456789"
+                />
+              </div>
             </div>
 
-            <div>
-              <label
-                htmlFor="staff-tg"
-                className="block text-xs font-medium text-slate-700"
-              >
-                ID Telegram (opsional)
-              </label>
-              <input
-                id="staff-tg"
-                type="text"
-                value={staffTelegramId}
-                onChange={(e) => setStaffTelegramId(e.target.value)}
-                placeholder="Contoh: 123456789"
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="staff-cc"
-                className="block text-xs font-medium text-slate-700"
-              >
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="staff-cc" className="text-xs">
                 Penugasan Trip / Vila Aktif
-              </label>
+              </Label>
               <select
                 id="staff-cc"
                 value={staffCostCenterId}
                 onChange={(e) => setStaffCostCenterId(e.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-foreground"
+                className="h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 <option value="">— Tanpa penugasan tetap —</option>
                 {costCenters.map((cc) => (
@@ -413,305 +987,227 @@ export function SettingsManager({
               </select>
             </div>
 
-            <div>
-              <label
-                htmlFor="staff-reason"
-                className="block text-xs font-medium text-slate-700"
-              >
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="staff-reason" className="text-xs">
                 Alasan Perubahan (wajib)
-              </label>
-              <input
+              </Label>
+              <Input
                 id="staff-reason"
                 type="text"
                 required
                 value={staffReason}
                 onChange={(e) => setStaffReason(e.target.value)}
                 placeholder="Contoh: Daftarkan tour leader baru untuk trip Bali"
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
               />
             </div>
 
-            <div className="flex items-end gap-3">
-              <label className="inline-flex items-center gap-2 pb-2 text-xs text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={staffActive}
-                  onChange={(e) => setStaffActive(e.target.checked)}
-                />
-                Aktif
-              </label>
-            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-foreground">
+              <input
+                type="checkbox"
+                checked={staffActive}
+                onChange={(e) => setStaffActive(e.target.checked)}
+                className="size-4 rounded border-input accent-primary"
+              />
+              <span>Staf berstatus aktif</span>
+            </label>
 
-            <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-3">
-              <button
-                type="submit"
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
                 disabled={isPending}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary/90 disabled:opacity-60"
+                onClick={() => setStaffDialogOpen(false)}
               >
-                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                Batal
+              </Button>
+              <Button type="submit" disabled={isPending}>
+                <Save className="size-4" aria-hidden="true" />
                 <span>
-                  {editingStaffId ? "Simpan Perubahan Staf" : "Tambah Staf Baru"}
+                  {isPending
+                    ? "Menyimpan…"
+                    : editingStaffId
+                      ? "Simpan Perubahan"
+                      : "Tambah Staf"}
                 </span>
-              </button>
-              {editingStaffId && (
-                <button
-                  type="button"
-                  onClick={resetStaffForm}
-                  className="rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Batal Ubah
-                </button>
-              )}
-            </div>
+              </Button>
+            </DialogFooter>
           </form>
-        )}
-      </section>
+        </DialogContent>
+      </Dialog>
 
-      {/* 2. Trip & Vila */}
-      <section className="rounded-xl border border-slate-200 bg-surface p-5">
-        <div className="flex items-center gap-2">
-          <Building className="h-4 w-4 text-primary" aria-hidden="true" />
-          <h2 className="text-base font-semibold text-foreground">
-            Daftar Trip & Vila ({costCenters.length})
-          </h2>
-        </div>
+      {/* Dialog: Tambah Trip / Vila */}
+      <Dialog
+        open={ccDialogOpen}
+        onOpenChange={(open) => {
+          if (!isPending) setCcDialogOpen(open);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Tambah Trip / Vila Baru</DialogTitle>
+            <DialogDescription>
+              Penambahan unit baru langsung tersedia untuk pengelompokan nota, anggaran, dan laporan.
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs sm:text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                <th className="px-3 py-2.5">Kode</th>
-                <th className="px-3 py-2.5">Nama</th>
-                <th className="px-3 py-2.5">Jenis</th>
-                <th className="px-3 py-2.5">Periode Trip</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {costCenters.map((cc) => (
-                <tr key={cc.id}>
-                  <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">
-                    {cc.code}
-                  </td>
-                  <td className="px-3 py-2.5 text-foreground">{cc.name}</td>
-                  <td className="px-3 py-2.5 text-slate-600">
-                    {cc.type === "villa" ? "Vila" : "Trip"}
-                  </td>
-                  <td className="px-3 py-2.5 text-slate-600">
-                    {cc.start_date && cc.end_date
-                      ? `${formatDateId(cc.start_date)} – ${formatDateId(cc.end_date)}`
-                      : "Bulanan / Berjalan"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+          <form onSubmit={handleCreateCostCenter} className="flex flex-col gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="cc-type" className="text-xs">
+                  Jenis
+                </Label>
+                <select
+                  id="cc-type"
+                  value={ccType}
+                  onChange={(e) =>
+                    setCcType(e.target.value as "trip" | "villa")
+                  }
+                  className="h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  <option value="trip">Trip</option>
+                  <option value="villa">Vila</option>
+                </select>
+              </div>
 
-        {isOwner && (
-          <form
-            onSubmit={handleCreateCostCenter}
-            className="mt-5 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-3"
-          >
-            <div>
-              <label
-                htmlFor="cc-type"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Jenis
-              </label>
-              <select
-                id="cc-type"
-                value={ccType}
-                onChange={(e) => setCcType(e.target.value as "trip" | "villa")}
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-foreground"
-              >
-                <option value="trip">Trip</option>
-                <option value="villa">Vila</option>
-              </select>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="cc-code" className="text-xs">
+                  Kode Unik
+                </Label>
+                <Input
+                  id="cc-code"
+                  type="text"
+                  required
+                  value={ccCode}
+                  onChange={(e) => setCcCode(e.target.value)}
+                  placeholder="BALI-015"
+                  className="uppercase"
+                />
+              </div>
             </div>
-            <div>
-              <label
-                htmlFor="cc-code"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Kode Unik
-              </label>
-              <input
-                id="cc-code"
-                type="text"
-                required
-                value={ccCode}
-                onChange={(e) => setCcCode(e.target.value)}
-                placeholder="BALI-015"
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm uppercase text-foreground"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="cc-name"
-                className="block text-xs font-medium text-slate-700"
-              >
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="cc-name" className="text-xs">
                 Nama Trip / Vila
-              </label>
-              <input
+              </Label>
+              <Input
                 id="cc-name"
                 type="text"
                 required
                 value={ccName}
                 onChange={(e) => setCcName(e.target.value)}
                 placeholder="Trip Nusa Penida 2H1M"
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
               />
             </div>
-            <div>
-              <label
-                htmlFor="cc-start"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Tanggal Mulai (opsional)
-              </label>
-              <input
-                id="cc-start"
-                type="date"
-                value={ccStartDate}
-                onChange={(e) => setCcStartDate(e.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
-              />
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="cc-start" className="text-xs">
+                  Tanggal Mulai (opsional)
+                </Label>
+                <Input
+                  id="cc-start"
+                  type="date"
+                  value={ccStartDate}
+                  onChange={(e) => setCcStartDate(e.target.value)}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="cc-end" className="text-xs">
+                  Tanggal Selesai (opsional)
+                </Label>
+                <Input
+                  id="cc-end"
+                  type="date"
+                  value={ccEndDate}
+                  onChange={(e) => setCcEndDate(e.target.value)}
+                />
+              </div>
             </div>
-            <div>
-              <label
-                htmlFor="cc-end"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Tanggal Selesai (opsional)
-              </label>
-              <input
-                id="cc-end"
-                type="date"
-                value={ccEndDate}
-                onChange={(e) => setCcEndDate(e.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="cc-reason"
-                className="block text-xs font-medium text-slate-700"
-              >
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="cc-reason" className="text-xs">
                 Alasan (wajib)
-              </label>
-              <input
+              </Label>
+              <Input
                 id="cc-reason"
                 type="text"
                 required
                 value={ccReason}
                 onChange={(e) => setCcReason(e.target.value)}
                 placeholder="Pembukaan jadwal trip baru"
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
               />
             </div>
-            <div className="sm:col-span-2 lg:col-span-3">
-              <button
-                type="submit"
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
                 disabled={isPending}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary/90 disabled:opacity-60"
+                onClick={() => setCcDialogOpen(false)}
               >
-                <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Tambah Trip / Vila</span>
-              </button>
-            </div>
+                Batal
+              </Button>
+              <Button type="submit" disabled={isPending}>
+                <Plus className="size-4" aria-hidden="true" />
+                <span>{isPending ? "Menyimpan…" : "Tambah Trip / Vila"}</span>
+              </Button>
+            </DialogFooter>
           </form>
-        )}
-      </section>
+        </DialogContent>
+      </Dialog>
 
-      {/* 3. Harga Acuan (M-01 / M-02) */}
-      <section className="rounded-xl border border-slate-200 bg-surface p-5">
-        <div className="flex items-center gap-2">
-          <Tag className="h-4 w-4 text-primary" aria-hidden="true" />
-          <h2 className="text-base font-semibold text-foreground">
-            Harga Acuan ({referencePrices.length})
-          </h2>
-        </div>
-        <p className="mt-1 text-xs text-slate-600">
-          Dipakai aturan audit markup (M-01 & M-02) sebagai pembanding harga wajar per satuan barang.
-        </p>
+      {/* Dialog: Tambah Harga Acuan */}
+      <Dialog
+        open={rpDialogOpen}
+        onOpenChange={(open) => {
+          if (!isPending) setRpDialogOpen(open);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Tambah Harga Acuan</DialogTitle>
+            <DialogDescription>
+              Harga acuan dipakai sebagai pembanding kewajaran harga barang pada nota masuk.
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs sm:text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                <th className="px-3 py-2.5">Item (Normalisasi)</th>
-                <th className="px-3 py-2.5">Satuan</th>
-                <th className="px-3 py-2.5 text-right">Harga Acuan</th>
-                <th className="px-3 py-2.5">Berlaku Mulai</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {referencePrices.map((rp) => (
-                <tr key={rp.id}>
-                  <td className="px-3 py-2.5 font-medium text-foreground">
-                    {rp.normalized_name}
-                  </td>
-                  <td className="px-3 py-2.5 text-slate-600">{rp.unit}</td>
-                  <td className="px-3 py-2.5 text-right font-medium tabular-nums text-foreground">
-                    {formatRupiah(Number(rp.price))}
-                  </td>
-                  <td className="px-3 py-2.5 text-slate-600">
-                    {formatDateId(rp.valid_from)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+          <form onSubmit={handleSaveRefPrice} className="flex flex-col gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="rp-name" className="text-xs">
+                  Nama Barang
+                </Label>
+                <Input
+                  id="rp-name"
+                  type="text"
+                  required
+                  value={rpName}
+                  onChange={(e) => setRpName(e.target.value)}
+                  placeholder="Air galon"
+                />
+              </div>
 
-        {isOwner && (
-          <form
-            onSubmit={handleSaveRefPrice}
-            className="mt-5 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-3"
-          >
-            <div>
-              <label
-                htmlFor="rp-name"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Nama Barang
-              </label>
-              <input
-                id="rp-name"
-                type="text"
-                required
-                value={rpName}
-                onChange={(e) => setRpName(e.target.value)}
-                placeholder="Air galon"
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
-              />
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="rp-unit" className="text-xs">
+                  Satuan
+                </Label>
+                <Input
+                  id="rp-unit"
+                  type="text"
+                  required
+                  value={rpUnit}
+                  onChange={(e) => setRpUnit(e.target.value)}
+                  placeholder="galon / liter / kotak"
+                />
+              </div>
             </div>
-            <div>
-              <label
-                htmlFor="rp-unit"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Satuan
-              </label>
-              <input
-                id="rp-unit"
-                type="text"
-                required
-                value={rpUnit}
-                onChange={(e) => setRpUnit(e.target.value)}
-                placeholder="galon / liter / kotak"
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="rp-price"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Harga Acuan (Rupiah)
-              </label>
-              <div className="mt-1">
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="rp-price" className="text-xs">
+                  Harga Acuan (Rupiah)
+                </Label>
                 <RupiahInput
                   id="rp-price"
                   value={rpPrice}
@@ -720,270 +1216,64 @@ export function SettingsManager({
                   placeholder="20.000"
                 />
               </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="rp-valid" className="text-xs">
+                  Berlaku Mulai
+                </Label>
+                <Input
+                  id="rp-valid"
+                  type="date"
+                  required
+                  value={rpValidFrom}
+                  onChange={(e) => setRpValidFrom(e.target.value)}
+                />
+              </div>
             </div>
-            <div>
-              <label
-                htmlFor="rp-valid"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Berlaku Mulai
-              </label>
-              <input
-                id="rp-valid"
-                type="date"
-                required
-                value={rpValidFrom}
-                onChange={(e) => setRpValidFrom(e.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label
-                htmlFor="rp-reason"
-                className="block text-xs font-medium text-slate-700"
-              >
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="rp-reason" className="text-xs">
                 Alasan Perubahan (wajib)
-              </label>
-              <input
+              </Label>
+              <Input
                 id="rp-reason"
                 type="text"
                 required
                 value={rpReason}
                 onChange={(e) => setRpReason(e.target.value)}
                 placeholder="Penyesuaian harga acuan supplier Bali"
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
               />
             </div>
-            <div className="sm:col-span-2 lg:col-span-3">
-              <button
-                type="submit"
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
                 disabled={isPending}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary/90 disabled:opacity-60"
+                onClick={() => setRpDialogOpen(false)}
               >
-                <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Simpan Harga Acuan</span>
-              </button>
-            </div>
+                Batal
+              </Button>
+              <Button type="submit" disabled={isPending}>
+                <Save className="size-4" aria-hidden="true" />
+                <span>{isPending ? "Menyimpan…" : "Simpan Harga Acuan"}</span>
+              </Button>
+            </DialogFooter>
           </form>
-        )}
-      </section>
+        </DialogContent>
+      </Dialog>
 
-      {/* 4. Ambang Aturan Audit */}
-      <section className="rounded-xl border border-slate-200 bg-surface p-5">
-        <div className="flex items-center gap-2">
-          <Sliders className="h-4 w-4 text-primary" aria-hidden="true" />
-          <h2 className="text-base font-semibold text-foreground">
-            Ambang Aturan Audit
-          </h2>
-        </div>
-
-        <form
-          onSubmit={handleSaveThresholds}
-          className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          <div>
-            <label
-              htmlFor="th-markup-warn"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Markup Perlu Cek (%)
-            </label>
-            <input
-              id="th-markup-warn"
-              type="number"
-              disabled={!isOwner}
-              value={settings.markup_warn_pct}
-              onChange={(e) =>
-                setSettings({ ...settings, markup_warn_pct: Number(e.target.value) })
-              }
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm tabular-nums text-foreground disabled:bg-slate-50"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="th-markup-red"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Markup Risiko Tinggi (%)
-            </label>
-            <input
-              id="th-markup-red"
-              type="number"
-              disabled={!isOwner}
-              value={settings.markup_red_pct}
-              onChange={(e) =>
-                setSettings({ ...settings, markup_red_pct: Number(e.target.value) })
-              }
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm tabular-nums text-foreground disabled:bg-slate-50"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="th-markup-min"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Selisih Minimal Markup (Rp)
-            </label>
-            <input
-              id="th-markup-min"
-              type="number"
-              disabled={!isOwner}
-              value={settings.markup_min_diff_idr}
-              onChange={(e) =>
-                setSettings({
-                  ...settings,
-                  markup_min_diff_idr: Number(e.target.value),
-                })
-              }
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm tabular-nums text-foreground disabled:bg-slate-50"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="th-budget-warn"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Anggaran Perlu Cek (%)
-            </label>
-            <input
-              id="th-budget-warn"
-              type="number"
-              disabled={!isOwner}
-              value={settings.budget_warn_pct}
-              onChange={(e) =>
-                setSettings({ ...settings, budget_warn_pct: Number(e.target.value) })
-              }
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm tabular-nums text-foreground disabled:bg-slate-50"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="th-budget-red"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Anggaran Risiko Tinggi (%)
-            </label>
-            <input
-              id="th-budget-red"
-              type="number"
-              disabled={!isOwner}
-              value={settings.budget_red_pct}
-              onChange={(e) =>
-                setSettings({ ...settings, budget_red_pct: Number(e.target.value) })
-              }
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm tabular-nums text-foreground disabled:bg-slate-50"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="th-high-value"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Batas Nominal Besar Q-07 (Rp)
-            </label>
-            <input
-              id="th-high-value"
-              type="number"
-              disabled={!isOwner}
-              value={settings.high_value_threshold_idr}
-              onChange={(e) =>
-                setSettings({
-                  ...settings,
-                  high_value_threshold_idr: Number(e.target.value),
-                })
-              }
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm tabular-nums text-foreground disabled:bg-slate-50"
-            />
-          </div>
-
-          {isOwner && (
-            <>
-              <div className="sm:col-span-2 lg:col-span-3">
-                <label
-                  htmlFor="th-reason"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Alasan Perubahan Ambang (wajib)
-                </label>
-                <input
-                  id="th-reason"
-                  type="text"
-                  required
-                  value={thresholdReason}
-                  onChange={(e) => setThresholdReason(e.target.value)}
-                  placeholder="Contoh: Penyesuaian batas nominal tinggi musim liburan"
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-foreground"
-                />
-              </div>
-              <div className="sm:col-span-2 lg:col-span-3">
-                <button
-                  type="submit"
-                  disabled={isPending}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary/90 disabled:opacity-60"
-                >
-                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Simpan Ambang Audit</span>
-                </button>
-              </div>
-            </>
-          )}
-        </form>
-      </section>
-
-      {/* 5. Pengguna Dashboard & Kode Akun (COA) */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-200 bg-surface p-5">
-          <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-primary" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-foreground">
-              Pengguna Dashboard ({members.length})
-            </h2>
-          </div>
-          <ul className="mt-3 divide-y divide-slate-100 text-xs sm:text-sm">
-            {members.map((m) => (
-              <li
-                key={m.id}
-                className="flex items-center justify-between gap-2 py-2.5"
-              >
-                <div>
-                  <p className="font-medium text-foreground">{m.full_name}</p>
-                  {m.phone && (
-                    <p className="text-xs text-slate-500">{m.phone}</p>
-                  )}
-                </div>
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                  {m.role === "owner" ? "Pemilik Usaha" : "Admin Keuangan"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="rounded-xl border border-slate-200 bg-surface p-5">
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-primary" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-foreground">
-              Kode Akun / COA ({coaList.length})
-            </h2>
-          </div>
-          <ul className="mt-3 divide-y divide-slate-100 text-xs sm:text-sm">
-            {coaList.map((c) => (
-              <li
-                key={c.id}
-                className="flex items-center justify-between gap-2 py-2.5"
-              >
-                <span className="font-mono text-xs font-semibold text-primary">
-                  {c.code}
-                </span>
-                <span className="flex-1 px-2 font-medium text-foreground">
-                  {c.name}
-                </span>
-                <span className="text-xs text-slate-500">{c.category}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
+      {/* ConfirmDialog: Simpan Perubahan Ambang Audit */}
+      <ConfirmDialog
+        open={confirmThresholdOpen}
+        onOpenChange={setConfirmThresholdOpen}
+        title="Simpan Perubahan Ambang Audit?"
+        description="Perubahan ambang ini akan memengaruhi penilaian otomatis nota baru serta batas peringatan anggaran perusahaan. Catatan perubahan akan disimpan ke jejak audit."
+        confirmLabel="Ya, Simpan Ambang"
+        cancelLabel="Batal"
+        isPending={isPending}
+        onConfirm={handleConfirmSaveThresholds}
+      />
     </div>
   );
 }

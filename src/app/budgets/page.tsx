@@ -1,4 +1,6 @@
+import { CheckCircle2, Clock, TrendingUp, Wallet } from "lucide-react";
 import { DashboardShell } from "@/components/dashboard-shell";
+import { StatCard } from "@/components/ui/stat-card";
 import { escalateStaleClarifications } from "@/db/audit-service";
 import { requireMember } from "@/db/auth";
 import { createServerSupabaseClient } from "@/db/supabase-server";
@@ -133,72 +135,46 @@ export default async function BudgetsPage() {
       activeNav="budgets"
       pendingReviewCount={pendingReviewCount}
     >
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-          Anggaran
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Pantau pemakaian anggaran per trip dan per vila. Nota yang masih
-          menunggu tinjauan atau klarifikasi dihitung terpisah pada kolom
-          Tertahan.
-        </p>
-      </div>
-
-      <section
-        aria-label="Ringkasan total anggaran"
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-      >
-        <div className="rounded-xl border border-slate-200 bg-surface p-5">
-          <p className="text-xs font-medium text-slate-600">Total Anggaran</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums text-foreground">
-            {formatRupiah(totalBudget)}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {summaries.length} pos anggaran aktif
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-surface p-5">
-          <p className="text-xs font-medium text-slate-600">Terpakai</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums text-foreground">
-            {formatRupiah(totalSpent)}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Disetujui dan tercatat otomatis
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-surface p-5">
-          <p className="text-xs font-medium text-slate-600">Tertahan</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums text-warning">
-            {formatRupiah(totalPending)}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Menunggu tinjauan atau klarifikasi
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-surface p-5">
-          <p className="text-xs font-medium text-slate-600">Sisa Anggaran</p>
-          <p
-            className={`mt-2 text-2xl font-semibold tabular-nums ${
-              totalRemaining < 0 ? "text-danger" : "text-success"
-            }`}
-          >
-            {formatRupiah(totalRemaining)}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Total anggaran dikurangi terpakai
-          </p>
-        </div>
-      </section>
-
       <BudgetManager
         role={auth.member.role}
         summaries={summaries}
         costCenters={costCenters}
         categorySuggestions={categorySuggestions}
-      />
+      >
+        <section
+          aria-label="Ringkasan total anggaran"
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          <StatCard
+            label="Total Anggaran"
+            value={formatRupiah(totalBudget)}
+            helper={`${summaries.length} pos anggaran aktif`}
+            Icon={Wallet}
+            tone="default"
+          />
+          <StatCard
+            label="Terpakai"
+            value={formatRupiah(totalSpent)}
+            helper="Disetujui dan tercatat otomatis"
+            Icon={CheckCircle2}
+            tone="primary"
+          />
+          <StatCard
+            label="Tertahan"
+            value={formatRupiah(totalPending)}
+            helper="Menunggu tinjauan atau klarifikasi"
+            Icon={Clock}
+            tone={totalPending > 0 ? "warning" : "default"}
+          />
+          <StatCard
+            label="Sisa Anggaran"
+            value={formatRupiah(totalRemaining)}
+            helper="Total anggaran dikurangi terpakai"
+            Icon={TrendingUp}
+            tone={totalRemaining < 0 ? "danger" : "success"}
+          />
+        </section>
+      </BudgetManager>
     </DashboardShell>
   );
 }

@@ -1,5 +1,6 @@
 import { SettingsManager } from "@/app/settings/settings-manager";
 import { DashboardShell } from "@/components/dashboard-shell";
+import { PageHeader } from "@/components/layout/page-header";
 import { requireMember } from "@/db/auth";
 import { createServerSupabaseClient } from "@/db/supabase-server";
 import type { CostCenterRow, OrganizationSettings } from "@/db/types";
@@ -63,14 +64,10 @@ export default async function SettingsPage() {
       activeNav="settings"
       pendingReviewCount={reviewCountRes.count ?? 0}
     >
-      <div>
-        <h1 className="text-xl font-semibold text-foreground">
-          Pengaturan Perusahaan
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Kelola staf lapangan, daftar trip/vila, harga acuan, ambang audit, serta lihat daftar pengguna dan kode akun (COA).
-        </p>
-      </div>
+      <PageHeader
+        title="Pengaturan Perusahaan"
+        description="Kelola staf lapangan, daftar trip/vila, harga acuan, ambang audit, serta lihat daftar pengguna dan kode akun (COA)."
+      />
 
       <SettingsManager
         isOwner={auth.member.role === "owner"}

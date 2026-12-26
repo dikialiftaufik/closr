@@ -1,15 +1,69 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { CheckCircle2, Download, Lock, PlusCircle, Send } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Download,
+  FileText,
+  Loader2,
+  Lock,
+  Plus,
+  Receipt,
+  Send,
+} from "lucide-react";
+import { toast } from "sonner";
 import {
   createInvoiceAction,
   transitionInvoiceStatusAction,
 } from "@/app/actions/m4-actions";
+import { PageHeader } from "@/components/layout/page-header";
 import { RupiahInput } from "@/components/rupiah-input";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { StatCard } from "@/components/ui/stat-card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import type { CostCenterRow, InvoiceRow, InvoiceType } from "@/db/types";
 import { formatDateId, formatRupiah } from "@/lib/format";
 import { INVOICE_STATUS_LABELS, INVOICE_TYPE_LABELS } from "@/lib/labels";
+import { cn } from "@/lib/utils";
 
 interface InvoiceManagerProps {
   costCenters: Pick<CostCenterRow, "id" | "code" | "name" | "type">[];
@@ -17,12 +71,14 @@ interface InvoiceManagerProps {
 }
 
 const STATUS_BADGE_STYLES = {
-  draft: "border-slate-300 bg-slate-100 text-slate-700",
-  approved: "border-emerald-200 bg-emerald-50 text-success",
-  sent: "border-blue-200 bg-blue-50 text-primary",
+  draft: "border-border bg-secondary text-secondary-foreground",
+  approved: "border-emerald-200 bg-success-bg text-success",
+  sent: "border-blue-200 bg-accent text-primary",
 } as const;
 
 export function InvoiceManager({ costCenters, invoices }: InvoiceManagerProps) {
+  const router = useRouter();
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [costCenterId, setCostCenterId] = useState(costCenters[0]?.id ?? "");
   const [type, setType] = useState<InvoiceType>("dp");
   const [clientName, setClientName] = useState("");
@@ -31,63 +87,84 @@ export function InvoiceManager({ costCenters, invoices }: InvoiceManagerProps) {
     new Date().toISOString().slice(0, 10),
   );
   const [notes, setNotes] = useState("");
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pendingTransition, setPendingTransition] = useState<{
+    invoice: InvoiceRow;
+    nextStatus: "approved" | "sent";
+  } | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  function openCreateDialog() {
+    setFormError(null);
+    if (!costCenterId && costCenters[0]) {
+      setCostCenterId(costCenters[0].id);
+    }
+    setCreateDialogOpen(true);
+  }
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setErrorMsg(null);
-    setSuccessMsg(null);
+    setFormError(null);
 
     if (!costCenterId) {
-      setErrorMsg("Pilih trip atau vila terlebih dahulu.");
+      setFormError("Pilih trip atau vila terlebih dahulu.");
       return;
     }
     if (!amount || amount <= 0) {
-      setErrorMsg("Masukkan nominal invoice lebih dari Rp0.");
+      setFormError("Masukkan nominal invoice lebih dari Rp0.");
       return;
     }
 
+    const amountValue = amount;
     startTransition(async () => {
       const res = await createInvoiceAction({
         costCenterId,
         type,
         clientName,
-        amount,
+        amount: amountValue,
         issuedDate,
         notes: notes.trim() || null,
       });
 
       if (!res.ok) {
-        setErrorMsg(res.error ?? "Gagal mencatat invoice.");
+        const msg = res.error ?? "Gagal mencatat invoice.";
+        setFormError(msg);
+        toast.error(msg);
         return;
       }
 
+      setCreateDialogOpen(false);
       setClientName("");
       setAmount(null);
       setNotes("");
-      setSuccessMsg("Invoice berhasil dicatat sebagai draf.");
+      toast.success("Invoice berhasil dicatat sebagai draf.");
+      router.refresh();
     });
   }
 
-  function handleTransition(
-    invoiceId: string,
-    nextStatus: "approved" | "sent",
-  ) {
-    setErrorMsg(null);
-    setSuccessMsg(null);
+  function confirmTransition() {
+    if (!pendingTransition) return;
+    const { invoice, nextStatus } = pendingTransition;
+
     startTransition(async () => {
-      const res = await transitionInvoiceStatusAction({ invoiceId, nextStatus });
+      const res = await transitionInvoiceStatusAction({
+        invoiceId: invoice.id,
+        nextStatus,
+      });
+
       if (!res.ok) {
-        setErrorMsg(res.error ?? "Gagal memperbarui status invoice.");
+        toast.error(res.error ?? "Gagal memperbarui status invoice.");
+        setPendingTransition(null);
         return;
       }
-      setSuccessMsg(
+
+      setPendingTransition(null);
+      toast.success(
         nextStatus === "approved"
           ? "Invoice disetujui dan masuk perhitungan pendapatan."
           : "Invoice ditandai sudah terkirim ke klien.",
       );
+      router.refresh();
     });
   }
 
@@ -100,291 +177,367 @@ export function InvoiceManager({ costCenters, invoices }: InvoiceManagerProps) {
     .reduce((acc, i) => acc + i.amount, 0);
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-surface p-4">
-          <p className="text-xs font-medium text-slate-600">
-            Pendapatan Disetujui
-          </p>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-success">
-            {formatRupiah(totalApprovedRevenue)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-surface p-4">
-          <p className="text-xs font-medium text-slate-600">
-            Menunggu Persetujuan (Draf)
-          </p>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-            {formatRupiah(totalDraftRevenue)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-surface p-4">
-          <p className="text-xs font-medium text-slate-600">Total Invoice</p>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-            {invoices.length}
-          </p>
-        </div>
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Pendapatan & Invoice"
+        description="Catat tagihan DP, pelunasan, atau tambahan per trip/vila dan setujui agar masuk perhitungan laba-rugi."
+        actions={
+          <Button type="button" onClick={openCreateDialog}>
+            <Plus className="size-4" aria-hidden="true" />
+            <span>Catat Invoice</span>
+          </Button>
+        }
+      />
 
-      {errorMsg && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-danger"
-        >
-          {errorMsg}
-        </div>
-      )}
+      <section
+        aria-label="Ringkasan pendapatan invoice"
+        className="grid gap-4 sm:grid-cols-3"
+      >
+        <StatCard
+          label="Pendapatan Disetujui"
+          value={formatRupiah(totalApprovedRevenue)}
+          helper="Invoice berstatus disetujui dan terkirim"
+          Icon={CheckCircle2}
+          tone="success"
+        />
+        <StatCard
+          label="Menunggu Persetujuan"
+          value={formatRupiah(totalDraftRevenue)}
+          helper="Invoice masih berstatus draf"
+          Icon={Clock}
+          tone={totalDraftRevenue > 0 ? "warning" : "default"}
+        />
+        <StatCard
+          label="Total Invoice"
+          value={invoices.length}
+          helper="Seluruh tagihan tercatat"
+          Icon={FileText}
+          tone="primary"
+        />
+      </section>
 
-      {successMsg && (
-        <div
-          role="status"
-          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-success"
-        >
-          {successMsg}
-        </div>
-      )}
+      <Card className="overflow-hidden">
+        <CardHeader className="border-b border-border pb-4">
+          <CardTitle className="text-base">Daftar Invoice</CardTitle>
+          <CardDescription>
+            Invoice berstatus draf perlu disetujui terlebih dahulu sebelum
+            diunduh sebagai PDF dan dihitung sebagai pendapatan.
+          </CardDescription>
+        </CardHeader>
 
-      <section className="rounded-xl border border-slate-200 bg-surface p-5">
-        <h2 className="text-base font-semibold text-foreground">
-          Catat Invoice Baru
-        </h2>
-        <p className="mt-1 text-xs text-slate-600">
-          Invoice berstatus draf perlu disetujui sebelum dihitung sebagai pendapatan pada laporan laba-rugi.
-        </p>
-
-        <form onSubmit={handleSubmit} className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label
-              htmlFor="inv-cost-center"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Trip atau Vila
-            </label>
-            <select
-              id="inv-cost-center"
-              value={costCenterId}
-              onChange={(e) => setCostCenterId(e.target.value)}
-              required
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              {costCenters.length === 0 ? (
-                <option value="">Belum ada trip/vila</option>
-              ) : (
-                costCenters.map((cc) => (
-                  <option key={cc.id} value={cc.id}>
-                    {cc.code} — {cc.name}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="inv-type"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Jenis Tagihan
-            </label>
-            <select
-              id="inv-type"
-              value={type}
-              onChange={(e) => setType(e.target.value as InvoiceType)}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              <option value="dp">DP (Uang Muka)</option>
-              <option value="settlement">Pelunasan</option>
-              <option value="addon">Add-on / Tambahan</option>
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="inv-client"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Nama Klien / Tamu
-            </label>
-            <input
-              id="inv-client"
-              type="text"
-              required
-              value={clientName}
-              onChange={(e) => setClientName(e.target.value)}
-              placeholder="Contoh: Keluarga Andi"
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="inv-amount"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Nominal Tagihan
-            </label>
-            <div className="mt-1">
-              <RupiahInput
-                id="inv-amount"
-                value={amount}
-                onChange={setAmount}
-                required
-                placeholder="5.000.000"
+        <CardContent className="p-0">
+          {invoices.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                Icon={Receipt}
+                title="Belum ada invoice yang dicatat"
+                description="Catat tagihan DP, pelunasan, atau tambahan untuk mulai memantau pendapatan per trip dan vila."
+                action={
+                  <Button type="button" onClick={openCreateDialog}>
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>Catat Invoice</span>
+                  </Button>
+                }
               />
             </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor="inv-date"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Tanggal Terbit
-            </label>
-            <input
-              id="inv-date"
-              type="date"
-              required
-              value={issuedDate}
-              onChange={(e) => setIssuedDate(e.target.value)}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="inv-notes"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Catatan (Opsional)
-            </label>
-            <input
-              id="inv-notes"
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Mis. DP 50% paket 4 hari"
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-            />
-          </div>
-
-          <div className="sm:col-span-2 lg:col-span-3">
-            <button
-              type="submit"
-              disabled={isPending || costCenters.length === 0}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <PlusCircle className="h-4 w-4" aria-hidden="true" />
-              <span>{isPending ? "Menyimpan..." : "Simpan sebagai Draf"}</span>
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-surface">
-        <div className="border-b border-slate-200 px-5 py-3.5">
-          <h2 className="text-base font-semibold text-foreground">
-            Daftar Invoice
-          </h2>
-        </div>
-
-        {invoices.length === 0 ? (
-          <div className="px-5 py-10 text-center text-sm text-slate-600">
-            Belum ada invoice yang dicatat. Gunakan formulir di atas untuk menambahkan pendapatan trip atau vila.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                <tr>
-                  <th className="px-4 py-3">Tanggal</th>
-                  <th className="px-4 py-3">Trip / Vila</th>
-                  <th className="px-4 py-3">Klien</th>
-                  <th className="px-4 py-3">Jenis</th>
-                  <th className="px-4 py-3 text-right">Nominal</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {invoices.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-slate-50/70">
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                      {formatDateId(inv.issued_date)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-medium text-foreground">
-                      {inv.cost_centers?.code ?? "-"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-foreground">{inv.client_name}</p>
-                      {inv.notes && (
-                        <p className="text-xs text-slate-500">{inv.notes}</p>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                      {INVOICE_TYPE_LABELS[inv.type]}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-foreground">
-                      {formatRupiah(inv.amount)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${STATUS_BADGE_STYLES[inv.status]}`}
-                      >
-                        {INVOICE_STATUS_LABELS[inv.status]}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <div className="inline-flex flex-wrap items-center justify-end gap-2">
-                        {inv.status === "draft" && (
-                          <>
-                            <span
-                              title="Setujui invoice terlebih dahulu untuk mengunduh PDF"
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-400"
-                            >
-                              <Lock className="h-3 w-3" aria-hidden="true" />
-                              <span>PDF</span>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead className="px-5">Tanggal</TableHead>
+                    <TableHead className="px-5">Trip / Vila</TableHead>
+                    <TableHead className="px-5">Klien</TableHead>
+                    <TableHead className="px-5">Jenis</TableHead>
+                    <TableHead className="px-5 text-right">Nominal</TableHead>
+                    <TableHead className="px-5">Status</TableHead>
+                    <TableHead className="px-5 text-right">Aksi</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {invoices.map((inv) => (
+                    <TableRow key={inv.id}>
+                      <TableCell className="px-5 text-muted-foreground">
+                        {formatDateId(inv.issued_date)}
+                      </TableCell>
+                      <TableCell className="px-5 font-medium text-foreground">
+                        {inv.cost_centers?.code ?? "-"}
+                      </TableCell>
+                      <TableCell className="whitespace-normal px-5">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-medium text-foreground">
+                            {inv.client_name}
+                          </span>
+                          {inv.notes && (
+                            <span className="text-xs text-muted-foreground">
+                              {inv.notes}
                             </span>
-                            <button
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="px-5 text-muted-foreground">
+                        {INVOICE_TYPE_LABELS[inv.type]}
+                      </TableCell>
+                      <TableCell className="px-5 text-right font-medium tabular-nums text-foreground">
+                        {formatRupiah(inv.amount)}
+                      </TableCell>
+                      <TableCell className="px-5">
+                        <Badge
+                          variant="outline"
+                          className={cn(STATUS_BADGE_STYLES[inv.status])}
+                        >
+                          {INVOICE_STATUS_LABELS[inv.status]}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="px-5 text-right">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                          {inv.status === "draft" && (
+                            <>
+                              <span
+                                title="Setujui invoice terlebih dahulu untuk mengunduh PDF"
+                                className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground"
+                              >
+                                <Lock className="size-3" aria-hidden="true" />
+                                <span>PDF</span>
+                              </span>
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={isPending}
+                                onClick={() =>
+                                  setPendingTransition({
+                                    invoice: inv,
+                                    nextStatus: "approved",
+                                  })
+                                }
+                                className="bg-success text-white hover:bg-success/90"
+                              >
+                                <CheckCircle2
+                                  className="size-3.5"
+                                  aria-hidden="true"
+                                />
+                                <span>Setujui</span>
+                              </Button>
+                            </>
+                          )}
+                          {(inv.status === "approved" ||
+                            inv.status === "sent") && (
+                            <Button asChild variant="outline" size="sm">
+                              <a href={`/api/invoices/${inv.id}/pdf`}>
+                                <Download
+                                  className="size-3.5"
+                                  aria-hidden="true"
+                                />
+                                <span>Unduh PDF</span>
+                              </a>
+                            </Button>
+                          )}
+                          {inv.status === "approved" && (
+                            <Button
                               type="button"
+                              variant="outline"
+                              size="sm"
                               disabled={isPending}
-                              onClick={() => handleTransition(inv.id, "approved")}
-                              className="inline-flex items-center gap-1.5 rounded-md bg-success px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-success/90 disabled:opacity-60"
+                              onClick={() =>
+                                setPendingTransition({
+                                  invoice: inv,
+                                  nextStatus: "sent",
+                                })
+                              }
                             >
-                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Setujui</span>
-                            </button>
-                          </>
-                        )}
-                        {(inv.status === "approved" || inv.status === "sent") && (
-                          <a
-                            href={`/api/invoices/${inv.id}/pdf`}
-                            className="inline-flex items-center gap-1.5 rounded-md border border-primary/30 bg-blue-50/70 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-blue-100/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                          >
-                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Unduh PDF</span>
-                          </a>
-                        )}
-                        {inv.status === "approved" && (
-                          <button
-                            type="button"
-                            disabled={isPending}
-                            onClick={() => handleTransition(inv.id, "sent")}
-                            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-slate-50 disabled:opacity-60"
-                          >
-                            <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Tandai Terkirim</span>
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                              <Send className="size-3.5" aria-hidden="true" />
+                              <span>Tandai Terkirim</span>
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Dialog Catat Invoice Baru */}
+      <Dialog
+        open={createDialogOpen}
+        onOpenChange={(open) => {
+          if (!isPending) setCreateDialogOpen(open);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Catat Invoice Baru</DialogTitle>
+            <DialogDescription>
+              Invoice berstatus draf perlu disetujui sebelum dihitung sebagai
+              pendapatan pada laporan laba-rugi.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            {costCenters.length === 0 && (
+              <Alert variant="destructive">
+                <AlertCircle className="size-4" aria-hidden="true" />
+                <AlertDescription>
+                  Belum ada trip atau vila aktif. Tambahkan trip atau vila di
+                  menu Pengaturan terlebih dahulu.
+                </AlertDescription>
+              </Alert>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="inv-cost-center">Trip atau Vila</Label>
+                <Select
+                  value={costCenterId}
+                  onValueChange={setCostCenterId}
+                  disabled={isPending || costCenters.length === 0}
+                >
+                  <SelectTrigger id="inv-cost-center" className="w-full">
+                    <SelectValue placeholder="Pilih trip atau vila" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {costCenters.map((cc) => (
+                      <SelectItem key={cc.id} value={cc.id}>
+                        {cc.code} — {cc.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="inv-type">Jenis Tagihan</Label>
+                <Select
+                  value={type}
+                  onValueChange={(val) => setType(val as InvoiceType)}
+                  disabled={isPending}
+                >
+                  <SelectTrigger id="inv-type" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="dp">DP (Uang Muka)</SelectItem>
+                    <SelectItem value="settlement">Pelunasan</SelectItem>
+                    <SelectItem value="addon">Add-on / Tambahan</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="inv-client">Nama Klien / Tamu</Label>
+              <Input
+                id="inv-client"
+                type="text"
+                required
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value)}
+                placeholder="Contoh: Keluarga Andi"
+                disabled={isPending}
+              />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="inv-amount">Nominal Tagihan</Label>
+                <RupiahInput
+                  id="inv-amount"
+                  value={amount}
+                  onChange={setAmount}
+                  required
+                  disabled={isPending}
+                  placeholder="5.000.000"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="inv-date">Tanggal Terbit</Label>
+                <Input
+                  id="inv-date"
+                  type="date"
+                  required
+                  value={issuedDate}
+                  onChange={(e) => setIssuedDate(e.target.value)}
+                  disabled={isPending}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="inv-notes">Catatan (Opsional)</Label>
+              <Textarea
+                id="inv-notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Mis. DP 50% paket 4 hari"
+                rows={2}
+                disabled={isPending}
+              />
+            </div>
+
+            {formError && (
+              <Alert variant="destructive">
+                <AlertCircle className="size-4" aria-hidden="true" />
+                <AlertDescription>{formError}</AlertDescription>
+              </Alert>
+            )}
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCreateDialogOpen(false)}
+                disabled={isPending}
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                disabled={isPending || costCenters.length === 0}
+              >
+                {isPending ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Plus className="size-4" aria-hidden="true" />
+                )}
+                <span>
+                  {isPending ? "Menyimpan…" : "Simpan sebagai Draf"}
+                </span>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Konfirmasi Perubahan Status Invoice */}
+      <ConfirmDialog
+        open={pendingTransition !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingTransition(null);
+        }}
+        title={
+          pendingTransition?.nextStatus === "approved"
+            ? "Setujui Invoice?"
+            : "Tandai Terkirim ke Klien?"
+        }
+        description={
+          pendingTransition?.nextStatus === "approved"
+            ? `Invoice untuk ${pendingTransition.invoice.client_name} sebesar ${formatRupiah(pendingTransition.invoice.amount)} akan disetujui dan masuk ke perhitungan pendapatan.`
+            : pendingTransition
+              ? `Invoice untuk ${pendingTransition.invoice.client_name} sebesar ${formatRupiah(pendingTransition.invoice.amount)} akan ditandai sudah terkirim ke klien.`
+              : ""
+        }
+        confirmLabel={
+          pendingTransition?.nextStatus === "approved"
+            ? "Ya, Setujui"
+            : "Ya, Tandai Terkirim"
+        }
+        isPending={isPending}
+        onConfirm={confirmTransition}
+      />
     </div>
   );
 }

@@ -2,6 +2,11 @@ import Link from "next/link";
 import { ArrowRight, CheckCircle2, Clock } from "lucide-react";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { FlagBadge } from "@/components/flag-badge";
+import { PageHeader } from "@/components/layout/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { escalateStaleClarifications } from "@/db/audit-service";
 import { requireMember } from "@/db/auth";
 import { createServerSupabaseClient } from "@/db/supabase-server";
@@ -62,45 +67,41 @@ export default async function ReviewQueuePage() {
       activeNav="review"
       pendingReviewCount={items.length}
     >
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            Antrean Tinjauan
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Diurutkan dari Risiko Tinggi terlebih dahulu, lalu yang paling lama
-            menunggu keputusan.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-xs text-slate-600">
-          <span className="rounded-md border border-danger/30 bg-red-50 px-2.5 py-1 font-medium text-danger tabular-nums">
-            Risiko Tinggi: {redCount}
-          </span>
-          <span className="rounded-md border border-warning/30 bg-warning-bg px-2.5 py-1 font-medium text-warning tabular-nums">
-            Perlu Cek: {yellowCount}
-          </span>
-        </div>
-      </div>
+      <PageHeader
+        title="Antrean Tinjauan"
+        description="Diurutkan dari Risiko Tinggi terlebih dahulu, lalu yang paling lama menunggu keputusan."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant="outline"
+              className="rounded-lg border-danger/25 bg-danger-bg px-3 py-1 text-xs font-medium tabular-nums text-danger"
+            >
+              Risiko Tinggi: {redCount}
+            </Badge>
+            <Badge
+              variant="outline"
+              className="rounded-lg border-warning/25 bg-warning-bg px-3 py-1 text-xs font-medium tabular-nums text-warning"
+            >
+              Perlu Cek: {yellowCount}
+            </Badge>
+          </div>
+        }
+      />
 
       {items.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-surface px-6 py-14 text-center">
-          <CheckCircle2
-            className="mx-auto h-9 w-9 text-success"
-            aria-hidden="true"
-          />
-          <p className="mt-3 text-base font-medium text-foreground">
-            Tidak ada yang perlu ditinjau.
-          </p>
-          <p className="mt-1 text-sm text-slate-600">
-            Semua nota berisiko sudah diputuskan. Cek{" "}
-            <Link href="/receipts" className="text-primary hover:underline">
-              Daftar Nota
-            </Link>{" "}
-            untuk melihat riwayat lengkap.
-          </p>
-        </div>
+        <EmptyState
+          Icon={CheckCircle2}
+          iconClassName="bg-success-bg text-success"
+          title="Tidak ada yang perlu ditinjau."
+          description="Semua nota berisiko sudah diputuskan. Buka Daftar Nota untuk melihat riwayat lengkap."
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link href="/receipts">Buka Daftar Nota</Link>
+            </Button>
+          }
+        />
       ) : (
-        <div className="space-y-3">
+        <div className="flex flex-col gap-3">
           {items.map((item) => {
             const actionableFindings = item.audit_findings.filter(
               (f) => f.severity !== "info",
@@ -110,88 +111,97 @@ export default async function ReviewQueuePage() {
             );
 
             return (
-              <article
+              <Card
                 key={item.id}
-                className="rounded-xl border border-slate-200 bg-surface p-5 transition-colors hover:border-slate-300"
+                className="transition-colors hover:border-primary/30"
               >
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <FlagBadge flag={item.flag} />
-                      {hasOverBudget && (
-                        <span className="rounded-full border border-danger/30 bg-red-50 px-2 py-0.5 text-[11px] font-medium text-danger">
-                          Perlu Persetujuan Pemilik Usaha
+                <CardContent className="flex flex-col gap-4 p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex flex-col gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <FlagBadge flag={item.flag} />
+                        {hasOverBudget && (
+                          <Badge
+                            variant="outline"
+                            className="rounded-full border-danger/30 bg-danger-bg text-[11px] font-medium text-danger"
+                          >
+                            Perlu Persetujuan Pemilik Usaha
+                          </Badge>
+                        )}
+                        <span className="text-xs text-muted-foreground">
+                          {item.cost_centers?.code ?? "Tanpa kode"}
+                          {item.category ? ` · ${item.category}` : ""}
                         </span>
-                      )}
-                      <span className="text-xs text-slate-500">
-                        {item.cost_centers?.code ?? "Tanpa kode"}
-                        {item.category ? ` · ${item.category}` : ""}
-                      </span>
+                      </div>
+
+                      <h2 className="text-base font-semibold text-foreground">
+                        {item.vendors?.name ?? "Vendor belum terbaca"}
+                      </h2>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        <span>
+                          Tanggal nota:{" "}
+                          {item.doc_date ? formatDateId(item.doc_date) : "—"}
+                        </span>
+                        {item.staff?.name && (
+                          <span>Pengirim: {item.staff.name}</span>
+                        )}
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="size-3.5" aria-hidden="true" />
+                          Masuk {formatDateTimeId(item.created_at)}
+                        </span>
+                      </div>
                     </div>
 
-                    <h2 className="text-base font-semibold text-foreground">
-                      {item.vendors?.name ?? "Vendor belum terbaca"}
-                    </h2>
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-                      <span>
-                        Tanggal nota:{" "}
-                        {item.doc_date ? formatDateId(item.doc_date) : "—"}
-                      </span>
-                      {item.staff?.name && (
-                        <span>Pengirim: {item.staff.name}</span>
-                      )}
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                        Masuk {formatDateTimeId(item.created_at)}
-                      </span>
+                    <div className="flex w-full items-center justify-between gap-4 border-t border-border pt-3 sm:w-auto sm:justify-end sm:border-t-0 sm:pt-0">
+                      <div className="text-left sm:text-right">
+                        <p className="text-xs text-muted-foreground">
+                          Total Nota
+                        </p>
+                        <p className="text-lg font-semibold tabular-nums text-foreground">
+                          {item.total_amount !== null
+                            ? formatRupiah(Number(item.total_amount))
+                            : "—"}
+                        </p>
+                      </div>
+                      <Button asChild size="sm">
+                        <Link href={`/receipts/${item.id}`}>
+                          <span>Tinjau</span>
+                          <ArrowRight className="size-4" aria-hidden="true" />
+                        </Link>
+                      </Button>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4">
-                    <div className="text-right">
-                      <p className="text-xs text-slate-500">Total Nota</p>
-                      <p className="text-lg font-semibold tabular-nums text-foreground">
-                        {item.total_amount !== null
-                          ? formatRupiah(Number(item.total_amount))
-                          : "—"}
-                      </p>
-                    </div>
-                    <Link
-                      href={`/receipts/${item.id}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  {actionableFindings.length > 0 && (
+                    <ul
+                      aria-label="Temuan audit"
+                      className="flex flex-col gap-2 border-t border-border pt-3"
                     >
-                      <span>Tinjau</span>
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </Link>
-                  </div>
-                </div>
-
-                {actionableFindings.length > 0 && (
-                  <ul
-                    aria-label="Temuan audit"
-                    className="mt-4 space-y-1.5 border-t border-slate-100 pt-3"
-                  >
-                    {actionableFindings.map((finding) => (
-                      <li
-                        key={finding.id}
-                        className="flex items-start gap-2 text-xs text-slate-700"
-                      >
-                        <span
-                          className={`mt-0.5 inline-block shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
-                            finding.severity === "red"
-                              ? "bg-red-100 text-danger"
-                              : "bg-warning-bg text-warning"
-                          }`}
+                      {actionableFindings.map((finding) => (
+                        <li
+                          key={finding.id}
+                          className="flex items-start gap-2.5 text-xs text-foreground/90"
                         >
-                          {finding.rule_id}
-                        </span>
-                        <span>{finding.message}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </article>
+                          <Badge
+                            variant="outline"
+                            className={`mt-0.5 shrink-0 rounded px-1.5 py-0 font-mono text-[11px] font-semibold ${
+                              finding.severity === "red"
+                                ? "border-danger/30 bg-danger-bg text-danger"
+                                : "border-warning/30 bg-warning-bg text-warning"
+                            }`}
+                          >
+                            {finding.rule_id}
+                          </Badge>
+                          <span className="leading-relaxed">
+                            {finding.message}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
             );
           })}
         </div>

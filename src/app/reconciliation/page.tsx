@@ -1,4 +1,6 @@
+import { ReconciliationClient } from "@/app/reconciliation/reconciliation-client";
 import { DashboardShell } from "@/components/dashboard-shell";
+import { PageHeader } from "@/components/layout/page-header";
 import { requireMember } from "@/db/auth";
 import { createServerSupabaseClient } from "@/db/supabase-server";
 import type { BankTransactionRow, MatchRow } from "@/db/types";
@@ -8,7 +10,6 @@ import type {
   ReconciliationInvoice,
   ReconciliationReceipt,
 } from "@/domain/reconciliation";
-import { ReconciliationClient } from "@/app/reconciliation/reconciliation-client";
 
 interface ReceiptJoin {
   id: string;
@@ -103,14 +104,10 @@ export default async function ReconciliationPage() {
       activeNav="reconciliation"
       pendingReviewCount={reviewCountRes.count ?? 0}
     >
-      <div>
-        <h1 className="text-xl font-semibold text-foreground">
-          Rekonsiliasi Mutasi Bank
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Cocokkan mutasi rekening CSV dengan nota pengeluaran dan invoice pendapatan (±3 hari).
-        </p>
-      </div>
+      <PageHeader
+        title="Rekonsiliasi Mutasi Bank"
+        description="Cocokkan mutasi rekening CSV dengan nota pengeluaran dan invoice pendapatan (±3 hari)."
+      />
 
       <ReconciliationClient
         bankTransactions={bankTransactions}

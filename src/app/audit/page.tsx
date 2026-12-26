@@ -1,6 +1,20 @@
 import Link from "next/link";
 import { Filter, History, X } from "lucide-react";
 import { DashboardShell } from "@/components/dashboard-shell";
+import { PageHeader } from "@/components/layout/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { escalateStaleClarifications } from "@/db/audit-service";
 import { requireMember } from "@/db/auth";
 import { createServerSupabaseClient } from "@/db/supabase-server";
@@ -28,6 +42,32 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
   report_template: "Template Laporan",
   organization: "Pengaturan",
 };
+
+function getActionBadgeClass(action: string): string {
+  if (
+    action.includes("approve") ||
+    action === "confirm_reconciliation_match" ||
+    action === "extract_complete"
+  ) {
+    return "border-emerald-200 bg-success-bg text-success";
+  }
+  if (
+    action.includes("reject") ||
+    action === "extraction_failed" ||
+    action === "close_period"
+  ) {
+    return "border-red-200 bg-danger-bg text-danger";
+  }
+  if (
+    action.includes("escalate") ||
+    action.includes("revision") ||
+    action === "request_retake" ||
+    action === "unmatch_reconciliation"
+  ) {
+    return "border-amber-200 bg-warning-bg text-warning";
+  }
+  return "border-border bg-secondary text-secondary-foreground";
+}
 
 function readSingleParam(
   params: Record<string, string | string[] | undefined>,
@@ -125,135 +165,127 @@ export default async function AuditLogsPage({
       activeNav="audit"
       pendingReviewCount={pendingReviewCount}
     >
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            Jejak Audit
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Catatan perubahan dan keputusan yang bersifat baca-saja (tidak dapat
-            diubah atau dihapus). Menampilkan maksimal 100 aktivitas terbaru.
-          </p>
-        </div>
-        <p className="text-xs font-medium tabular-nums text-slate-600">
-          {logs.length} catatan ditampilkan
-        </p>
-      </div>
+      <PageHeader
+        title="Jejak Audit"
+        description="Catatan perubahan dan keputusan yang bersifat baca-saja (tidak dapat diubah atau dihapus). Menampilkan maksimal 100 aktivitas terbaru."
+        actions={
+          <Badge variant="secondary" className="tabular-nums">
+            {logs.length} catatan ditampilkan
+          </Badge>
+        }
+      />
 
-      <section
-        aria-label="Filter jejak audit"
-        className="rounded-xl border border-slate-200 bg-surface p-4 sm:p-5"
-      >
-        <form
-          method="GET"
-          action="/audit"
-          className="grid gap-3 sm:grid-cols-3"
-        >
-          <div>
-            <label
-              htmlFor="audit-entity-type"
-              className="mb-1 block text-xs font-medium text-slate-700"
-            >
-              Jenis Entitas
-            </label>
-            <select
-              id="audit-entity-type"
-              name="entityType"
-              defaultValue={entityTypeFilter}
-              className="w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-            >
-              <option value="">Semua entitas</option>
-              {entityOptions.map((typeKey) => (
-                <option key={typeKey} value={typeKey}>
-                  {ENTITY_TYPE_LABELS[typeKey] ?? typeKey}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="audit-action"
-              className="mb-1 block text-xs font-medium text-slate-700"
-            >
-              Aksi
-            </label>
-            <select
-              id="audit-action"
-              name="action"
-              defaultValue={actionFilter}
-              className="w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-            >
-              <option value="">Semua aksi</option>
-              {actionOptions.map((actionKey) => (
-                <option key={actionKey} value={actionKey}>
-                  {ACTION_LABELS[actionKey] ?? actionKey}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-end gap-2">
-            <button
-              type="submit"
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              <Filter className="h-4 w-4" aria-hidden="true" />
-              <span>Terapkan</span>
-            </button>
-            {hasActiveFilters && (
-              <Link
-                href="/audit"
-                aria-label="Hapus filter jejak audit"
-                className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-surface p-2 text-slate-600 transition-colors hover:bg-slate-50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      <Card className="py-4">
+        <CardContent>
+          <form
+            method="GET"
+            action="/audit"
+            className="grid gap-3 sm:grid-cols-3"
+          >
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="audit-entity-type" className="text-xs">
+                Jenis Entitas
+              </Label>
+              <select
+                id="audit-entity-type"
+                name="entityType"
+                defaultValue={entityTypeFilter}
+                className="h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            )}
-          </div>
-        </form>
-      </section>
+                <option value="">Semua entitas</option>
+                {entityOptions.map((typeKey) => (
+                  <option key={typeKey} value={typeKey}>
+                    {ENTITY_TYPE_LABELS[typeKey] ?? typeKey}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-      <section
-        aria-label="Tabel jejak audit"
-        className="overflow-hidden rounded-xl border border-slate-200 bg-surface"
-      >
-        {logs.length === 0 ? (
-          <div className="px-6 py-14 text-center">
-            <History
-              className="mx-auto h-9 w-9 text-slate-400"
-              aria-hidden="true"
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="audit-action" className="text-xs">
+                Aksi
+              </Label>
+              <select
+                id="audit-action"
+                name="action"
+                defaultValue={actionFilter}
+                className="h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <option value="">Semua aksi</option>
+                {actionOptions.map((actionKey) => (
+                  <option key={actionKey} value={actionKey}>
+                    {ACTION_LABELS[actionKey] ?? actionKey}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-end gap-2">
+              <Button type="submit" className="flex-1">
+                <Filter className="size-4" aria-hidden="true" />
+                <span>Terapkan</span>
+              </Button>
+              {hasActiveFilters && (
+                <Button variant="outline" size="icon" asChild>
+                  <Link href="/audit" aria-label="Hapus filter jejak audit">
+                    <X className="size-4" aria-hidden="true" />
+                  </Link>
+                </Button>
+              )}
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card className="gap-0 overflow-hidden py-0">
+        <CardContent className="p-0">
+          {logs.length === 0 ? (
+            <EmptyState
+              Icon={History}
+              title={
+                hasActiveFilters
+                  ? "Tidak ada catatan audit yang cocok dengan filter"
+                  : "Belum ada catatan jejak audit"
+              }
+              description={
+                hasActiveFilters
+                  ? "Ubah pilihan jenis entitas atau aksi untuk melihat catatan aktivitas lainnya."
+                  : "Setiap persetujuan, koreksi, dan perubahan pengaturan akan tercatat otomatis di sini."
+              }
+              action={
+                hasActiveFilters ? (
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href="/audit">Reset filter</Link>
+                  </Button>
+                ) : undefined
+              }
+              className="rounded-none border-0 py-14"
             />
-            <p className="mt-3 text-base font-medium text-foreground">
-              {hasActiveFilters
-                ? "Tidak ada catatan audit yang cocok dengan filter."
-                : "Belum ada catatan jejak audit."}
-            </p>
-            {hasActiveFilters && (
-              <div className="mt-3">
-                <Link
-                  href="/audit"
-                  className="inline-flex items-center rounded-lg border border-slate-300 bg-surface px-3.5 py-1.5 text-sm font-medium text-foreground hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
-                  Reset filter
-                </Link>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                  <th className="px-4 py-3">Waktu</th>
-                  <th className="px-4 py-3">Pelaku</th>
-                  <th className="px-4 py-3">Aksi</th>
-                  <th className="px-4 py-3">Entitas</th>
-                  <th className="px-4 py-3">Alasan</th>
-                  <th className="px-4 py-3">Perubahan</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 align-top">
+          ) : (
+            <Table>
+              <TableHeader className="bg-muted/40">
+                <TableRow>
+                  <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                    Waktu
+                  </TableHead>
+                  <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                    Pelaku
+                  </TableHead>
+                  <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                    Aksi
+                  </TableHead>
+                  <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                    Entitas
+                  </TableHead>
+                  <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                    Alasan
+                  </TableHead>
+                  <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                    Perubahan
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {logs.map((log) => {
                   const actorLabel =
                     log.actor_type === "system"
@@ -273,64 +305,66 @@ export default async function AuditLogsPage({
                     log.before !== null || log.after !== null;
 
                   return (
-                    <tr key={log.id} className="hover:bg-slate-50/70">
-                      <td className="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-slate-700">
+                    <TableRow key={log.id} className="align-top">
+                      <TableCell className="px-4 py-3 text-xs tabular-nums text-muted-foreground">
                         {formatDateTimeId(log.created_at)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-foreground">
+                      </TableCell>
+                      <TableCell className="px-4 py-3 text-xs font-medium text-foreground">
                         {actorLabel}
-                      </td>
-                      <td className="px-4 py-3 text-xs">
-                        <span className="font-medium text-foreground">
-                          {ACTION_LABELS[log.action] ?? log.action}
-                        </span>
-                        <span className="mt-0.5 block font-mono text-[11px] text-slate-500">
-                          {log.action}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-xs">
-                        {log.entity_type === "receipt" ? (
-                          <Link
-                            href={`/receipts/${log.entity_id}`}
-                            className="font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                          >
-                            {entityLabel} #{shortEntityId}
-                          </Link>
-                        ) : (
-                          <span className="text-slate-700">
-                            {entityLabel}{" "}
-                            <span className="font-mono text-[11px] text-slate-500">
+                      </TableCell>
+                      <TableCell className="whitespace-normal px-4 py-3 text-xs">
+                        <div className="flex flex-col gap-1">
+                          <Badge className={getActionBadgeClass(log.action)}>
+                            {ACTION_LABELS[log.action] ?? log.action}
+                          </Badge>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {log.action}
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="px-4 py-3 text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <Badge variant="outline">{entityLabel}</Badge>
+                          {log.entity_type === "receipt" ? (
+                            <Link
+                              href={`/receipts/${log.entity_id}`}
+                              className="font-mono text-[11px] font-medium text-primary hover:underline"
+                            >
+                              #{shortEntityId}
+                            </Link>
+                          ) : (
+                            <span className="font-mono text-[11px] text-muted-foreground">
                               #{shortEntityId}
                             </span>
-                          </span>
-                        )}
-                      </td>
-                      <td className="max-w-xs px-4 py-3 text-xs text-slate-700">
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="max-w-xs whitespace-normal px-4 py-3 text-xs text-foreground/85">
                         {log.reason ?? "—"}
-                      </td>
-                      <td className="px-4 py-3 text-xs">
+                      </TableCell>
+                      <TableCell className="whitespace-normal px-4 py-3 text-xs">
                         {hasPayload ? (
                           <details className="max-w-sm">
-                            <summary className="cursor-pointer font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                            <summary className="cursor-pointer font-medium text-primary hover:underline">
                               Lihat detail
                             </summary>
-                            <div className="mt-2 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[11px]">
+                            <div className="mt-2 flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-2.5 text-[11px]">
                               {log.before !== null && (
-                                <div>
-                                  <p className="font-semibold text-slate-600">
+                                <div className="flex flex-col gap-0.5">
+                                  <p className="font-semibold text-muted-foreground">
                                     Sebelum
                                   </p>
-                                  <pre className="mt-0.5 overflow-x-auto font-mono text-slate-700">
+                                  <pre className="overflow-x-auto font-mono text-foreground/85">
                                     {JSON.stringify(log.before, null, 2)}
                                   </pre>
                                 </div>
                               )}
                               {log.after !== null && (
-                                <div>
-                                  <p className="font-semibold text-slate-600">
+                                <div className="flex flex-col gap-0.5">
+                                  <p className="font-semibold text-muted-foreground">
                                     Sesudah
                                   </p>
-                                  <pre className="mt-0.5 overflow-x-auto font-mono text-slate-700">
+                                  <pre className="overflow-x-auto font-mono text-foreground/85">
                                     {JSON.stringify(log.after, null, 2)}
                                   </pre>
                                 </div>
@@ -338,17 +372,17 @@ export default async function AuditLogsPage({
                             </div>
                           </details>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-muted-foreground">—</span>
                         )}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
     </DashboardShell>
   );
 }

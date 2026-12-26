@@ -8,8 +8,33 @@ import {
   Eye,
   FileSpreadsheet,
   Info,
+  Scale,
+  TrendingDown,
+  TrendingUp,
 } from "lucide-react";
+import { toast } from "sonner";
 import { previewReportAction } from "@/app/actions/m5-actions";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Label } from "@/components/ui/label";
+import { StatCard } from "@/components/ui/stat-card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import type { ParsedReportTemplate } from "@/db/m5-service";
 import {
   BUILTIN_REPORT_META,
@@ -129,11 +154,14 @@ export function ReportViewer({
       });
 
       if (!res.ok || !res.data) {
-        setErrorMsg(res.error ?? "Gagal menyusun pratinjau laporan.");
+        const msg = res.error ?? "Gagal menyusun pratinjau laporan.";
+        setErrorMsg(msg);
+        toast.error(msg);
         return;
       }
 
       setPreview(res.data);
+      toast.success("Pratinjau laporan berhasil diperbarui.");
     });
   }
 
@@ -157,245 +185,237 @@ export function ReportViewer({
   }
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-slate-200 bg-surface p-5">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label
-              htmlFor="report-template"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Pilih Template
-            </label>
-            <select
-              id="report-template"
-              value={selectedTemplate}
-              onChange={(e) => setSelectedTemplate(e.target.value)}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              <optgroup label="Template Bawaan">
-                {BUILTIN_REPORT_TYPES.map((type) => (
-                  <option key={type} value={`builtin:${type}`}>
-                    {BUILTIN_REPORT_META[type].title}
-                  </option>
-                ))}
-              </optgroup>
-              {approvedTemplates.length > 0 && (
-                <optgroup label="Template Perusahaan">
-                  {approvedTemplates.map((tpl) => (
-                    <option key={tpl.id} value={`custom:${tpl.id}`}>
-                      {tpl.name}
+    <div className="flex flex-col gap-6">
+      <Card className="gap-4 py-5">
+        <CardHeader className="pb-0">
+          <CardTitle className="text-base">Pengaturan &amp; Unduhan Laporan</CardTitle>
+          <CardDescription>
+            Saring sumber data terlebih dahulu sebelum meninjau atau mengunduh berkas Excel dan CSV.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="report-template" className="text-xs">
+                Pilih Template
+              </Label>
+              <select
+                id="report-template"
+                value={selectedTemplate}
+                onChange={(e) => setSelectedTemplate(e.target.value)}
+                className="h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <optgroup label="Template Bawaan">
+                  {BUILTIN_REPORT_TYPES.map((type) => (
+                    <option key={type} value={`builtin:${type}`}>
+                      {BUILTIN_REPORT_META[type].title}
                     </option>
                   ))}
                 </optgroup>
+                {approvedTemplates.length > 0 && (
+                  <optgroup label="Template Perusahaan">
+                    {approvedTemplates.map((tpl) => (
+                      <option key={tpl.id} value={`custom:${tpl.id}`}>
+                        {tpl.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+              {selectedBuiltinMeta && (
+                <p className="text-xs text-muted-foreground">
+                  {selectedBuiltinMeta.description}
+                </p>
               )}
-            </select>
-            {selectedBuiltinMeta && (
-              <p className="mt-1.5 text-xs text-slate-500">
-                {selectedBuiltinMeta.description}
-              </p>
-            )}
-            {selectedCustomTemplate && (
-              <p className="mt-1.5 text-xs text-slate-500">
-                Template perusahaan · Sheet: {selectedCustomTemplate.mapping.sheetName}
-              </p>
-            )}
-          </div>
+              {selectedCustomTemplate && (
+                <p className="text-xs text-muted-foreground">
+                  Template perusahaan · Sheet: {selectedCustomTemplate.mapping.sheetName}
+                </p>
+              )}
+            </div>
 
-          <div>
-            <label
-              htmlFor="report-period"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Pilih Periode
-            </label>
-            <select
-              id="report-period"
-              value={period}
-              onChange={(e) => setPeriod(e.target.value)}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              <option value="">Semua Periode</option>
-              {availablePeriods.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="report-cost-center"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Pilih Trip / Vila
-            </label>
-            <select
-              id="report-cost-center"
-              value={costCenterId}
-              onChange={(e) => setCostCenterId(e.target.value)}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              <option value="">Semua Trip &amp; Vila</option>
-              {costCenters.map((cc) => (
-                <option key={cc.id} value={cc.id}>
-                  {cc.code} — {cc.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {unapprovedCount > 0 && (
-          <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-600">
-            <Info
-              className="h-3.5 w-3.5 shrink-0 text-warning"
-              aria-hidden="true"
-            />
-            <span>
-              Ada {unapprovedCount} template perusahaan yang belum disetujui.{" "}
-              <Link
-                href="/templates"
-                className="font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="report-period" className="text-xs">
+                Pilih Periode
+              </Label>
+              <select
+                id="report-period"
+                value={period}
+                onChange={(e) => setPeriod(e.target.value)}
+                className="h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
-                Tinjau di halaman Template
-              </Link>{" "}
-              agar dapat dipakai di sini.
-            </span>
-          </p>
-        )}
+                <option value="">Semua Periode</option>
+                {availablePeriods.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
-          <button
-            type="button"
-            disabled={isPending}
-            onClick={handlePreview}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <Eye className="h-4 w-4" aria-hidden="true" />
-            <span>{isPending ? "Menyusun…" : "Tampilkan Pratinjau"}</span>
-          </button>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="report-cost-center" className="text-xs">
+                Pilih Trip / Vila
+              </Label>
+              <select
+                id="report-cost-center"
+                value={costCenterId}
+                onChange={(e) => setCostCenterId(e.target.value)}
+                className="h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <option value="">Semua Trip &amp; Vila</option>
+                {costCenters.map((cc) => (
+                  <option key={cc.id} value={cc.id}>
+                    {cc.code} — {cc.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
 
-          <a
-            href={buildExportUrl("xlsx")}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            <FileSpreadsheet className="h-4 w-4 text-success" aria-hidden="true" />
-            <span>Unduh Excel (.xlsx)</span>
-          </a>
-
-          {selection.source === "builtin" && (
-            <a
-              href={buildExportUrl("csv")}
-              className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              <Download className="h-4 w-4 text-slate-600" aria-hidden="true" />
-              <span>Unduh CSV (.csv)</span>
-            </a>
+          {unapprovedCount > 0 && (
+            <Alert className="border-amber-200 bg-warning-bg/50">
+              <Info className="size-4 text-warning" aria-hidden="true" />
+              <AlertDescription className="text-xs text-foreground">
+                <span>
+                  Ada {unapprovedCount} template perusahaan yang belum disetujui.{" "}
+                  <Link
+                    href="/templates"
+                    className="font-semibold text-primary hover:underline"
+                  >
+                    Tinjau di halaman Template
+                  </Link>{" "}
+                  agar dapat dipakai di sini.
+                </span>
+              </AlertDescription>
+            </Alert>
           )}
-        </div>
-      </section>
+
+          <div className="flex flex-wrap items-center gap-2.5 border-t border-border pt-4">
+            <Button type="button" disabled={isPending} onClick={handlePreview}>
+              <Eye className="size-4" aria-hidden="true" />
+              <span>{isPending ? "Menyusun…" : "Pratinjau"}</span>
+            </Button>
+
+            <Button variant="outline" asChild>
+              <a href={buildExportUrl("xlsx")}>
+                <FileSpreadsheet
+                  className="size-4 text-success"
+                  aria-hidden="true"
+                />
+                <span>Unduh Excel</span>
+              </a>
+            </Button>
+
+            {selection.source === "builtin" && (
+              <Button variant="outline" asChild>
+                <a href={buildExportUrl("csv")}>
+                  <Download
+                    className="size-4 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span>Unduh CSV</span>
+                </a>
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       {errorMsg && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-danger"
-        >
-          <AlertTriangle
-            className="mt-0.5 h-4 w-4 shrink-0"
-            aria-hidden="true"
-          />
-          <span>{errorMsg}</span>
-        </div>
+        <Alert variant="destructive">
+          <AlertTriangle className="size-4" aria-hidden="true" />
+          <AlertDescription>{errorMsg}</AlertDescription>
+        </Alert>
       )}
 
       {preview && (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
-            <div className="rounded-xl border border-slate-200 bg-surface p-4">
-              <p className="text-xs font-medium text-slate-600">
-                Total Pendapatan
-              </p>
-              <p className="mt-1 text-right text-xl font-semibold tabular-nums text-success">
-                {formatRupiah(preview.summary.total_revenue)}
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-surface p-4">
-              <p className="text-xs font-medium text-slate-600">
-                Total Pengeluaran
-              </p>
-              <p className="mt-1 text-right text-xl font-semibold tabular-nums text-foreground">
-                {formatRupiah(preview.summary.total_expense)}
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-surface p-4">
-              <p className="text-xs font-medium text-slate-600">
-                Laba / Rugi Draf
-              </p>
-              <p
-                className={`mt-1 text-right text-xl font-semibold tabular-nums ${
-                  preview.summary.profit >= 0 ? "text-success" : "text-danger"
-                }`}
-              >
-                {formatRupiah(preview.summary.profit)}
-              </p>
-            </div>
+            <StatCard
+              label="Total Pendapatan"
+              value={formatRupiah(preview.summary.total_revenue)}
+              Icon={TrendingUp}
+              tone="success"
+            />
+            <StatCard
+              label="Total Pengeluaran"
+              value={formatRupiah(preview.summary.total_expense)}
+              Icon={TrendingDown}
+              tone="default"
+            />
+            <StatCard
+              label="Laba / Rugi Draf"
+              value={formatRupiah(preview.summary.profit)}
+              Icon={Scale}
+              tone={preview.summary.profit >= 0 ? "success" : "danger"}
+            />
           </div>
 
-          <section className="overflow-hidden rounded-xl border border-slate-200 bg-surface">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
-              <div>
-                <h2 className="text-base font-semibold text-foreground">
-                  Pratinjau (maksimal 10 baris)
-                </h2>
-                <p className="text-xs text-slate-600">
-                  {preview.summary.company_name} · Periode:{" "}
-                  {preview.summary.period} · Cakupan:{" "}
-                  {preview.summary.cost_center_name}
-                </p>
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b border-border py-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-col gap-1">
+                  <CardTitle className="text-base">
+                    Pratinjau (maksimal 10 baris)
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    {preview.summary.company_name} · Periode:{" "}
+                    {preview.summary.period} · Cakupan:{" "}
+                    {preview.summary.cost_center_name}
+                  </CardDescription>
+                </div>
+                <Badge variant="secondary" className="tabular-nums">
+                  {preview.totalRows === 0
+                    ? "0 baris"
+                    : `Menampilkan ${preview.rows.length} dari ${preview.totalRows} baris`}
+                </Badge>
               </div>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-medium tabular-nums text-slate-700">
-                {preview.totalRows === 0
-                  ? "0 baris"
-                  : `Menampilkan ${preview.rows.length} dari ${preview.totalRows} baris`}
-              </span>
-            </div>
+            </CardHeader>
 
             {preview.warnings.length > 0 && (
-              <div className="border-b border-amber-200 bg-warning-bg px-5 py-2.5 text-xs text-warning">
+              <div className="border-b border-amber-200 bg-warning-bg px-6 py-2.5 text-xs text-warning">
                 {preview.warnings.map((warn, idx) => (
                   <p key={idx}>{warn}</p>
                 ))}
               </div>
             )}
 
-            {preview.totalRows === 0 ? (
-              <div className="px-5 py-12 text-center text-sm text-slate-600">
-                Tidak ada data di periode ini.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                    <tr>
-                      {preview.headers.map((header, idx) => (
-                        <th
-                          key={`${header}-${idx}`}
-                          className={
-                            isCurrencyHeader(header) || /jumlah\s*nota/i.test(header)
-                              ? "whitespace-nowrap px-4 py-3 text-right"
-                              : "whitespace-nowrap px-4 py-3"
-                          }
-                        >
-                          {header}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
+            <CardContent className="p-0">
+              {preview.totalRows === 0 ? (
+                <EmptyState
+                  Icon={FileSpreadsheet}
+                  title="Tidak ada data pada filter ini"
+                  description="Coba pilih periode lain atau ubah cakupan trip/vila untuk menampilkan rincian laporan."
+                  className="rounded-none border-0 py-14"
+                />
+              ) : (
+                <Table>
+                  <TableHeader className="bg-muted/40">
+                    <TableRow>
+                      {preview.headers.map((header, idx) => {
+                        const isNumericCol =
+                          isCurrencyHeader(header) ||
+                          /jumlah\s*nota/i.test(header);
+                        return (
+                          <TableHead
+                            key={`${header}-${idx}`}
+                            className={
+                              isNumericCol
+                                ? "px-4 text-right text-xs font-medium text-muted-foreground"
+                                : "px-4 text-xs font-medium text-muted-foreground"
+                            }
+                          >
+                            {header}
+                          </TableHead>
+                        );
+                      })}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {preview.rows.map((row, rowIdx) => (
-                      <tr key={rowIdx} className="hover:bg-slate-50/70">
+                      <TableRow key={rowIdx}>
                         {row.map((cell, cellIdx) => {
                           const header = preview.headers[cellIdx] ?? "";
                           const isNumber = typeof cell === "number";
@@ -406,25 +426,25 @@ export function ReportViewer({
                             : cell || "-";
 
                           return (
-                            <td
+                            <TableCell
                               key={cellIdx}
                               className={
                                 isNumber
-                                  ? "whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-foreground"
-                                  : "px-4 py-3 text-slate-700"
+                                  ? "px-4 py-3 text-right font-medium tabular-nums text-foreground"
+                                  : "whitespace-normal px-4 py-3 text-foreground/85"
                               }
                             >
                               {formatted}
-                            </td>
+                            </TableCell>
                           );
                         })}
-                      </tr>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
         </>
       )}
     </div>

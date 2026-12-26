@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -12,7 +12,31 @@ import {
   Info,
   Upload,
 } from "lucide-react";
+import { toast } from "sonner";
 import { approveTemplateMappingAction } from "@/app/actions/m5-actions";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { FileDropzone } from "@/components/ui/file-dropzone";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import type { ParsedReportTemplate } from "@/db/m5-service";
 import {
   ALL_TEMPLATE_FIELDS,
@@ -39,7 +63,6 @@ function buildInitialDraftMappings(
 
 export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
   const router = useRouter();
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [templates, setTemplates] =
     useState<ParsedReportTemplate[]>(initialTemplates);
@@ -51,14 +74,13 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
   const [templateName, setTemplateName] = useState("");
   const [isUploading, setIsUploading] = useState(false);
   const [approvingId, setApprovingId] = useState<string | null>(null);
+  const [confirmTemplate, setConfirmTemplate] =
+    useState<ParsedReportTemplate | null>(null);
   const [isRefreshing, startTransition] = useTransition();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleFileSelect(file: File | null) {
     setErrorMsg(null);
-    setSuccessMsg(null);
-    const file = e.target.files?.[0] ?? null;
     setSelectedFile(file);
 
     if (file && templateName.trim().length === 0) {
@@ -69,22 +91,26 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
   async function handleUpload(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErrorMsg(null);
-    setSuccessMsg(null);
 
     if (!selectedFile) {
-      setErrorMsg("Pilih file template berformat .xlsx terlebih dahulu.");
+      const msg = "Pilih file template berformat .xlsx terlebih dahulu.";
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
 
     if (!selectedFile.name.toLowerCase().endsWith(".xlsx")) {
-      setErrorMsg(
-        "Hanya file Excel (.xlsx) yang didukung untuk template perusahaan.",
-      );
+      const msg =
+        "Hanya file Excel (.xlsx) yang didukung untuk template perusahaan.";
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
 
     if (selectedFile.size > MAX_TEMPLATE_FILE_BYTES) {
-      setErrorMsg("Ukuran file template melebihi batas maksimal 2 MB.");
+      const msg = "Ukuran file template melebihi batas maksimal 2 MB.";
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
 
@@ -106,7 +132,9 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
       };
 
       if (!response.ok || !payload.ok || !payload.data) {
-        setErrorMsg(payload.error ?? "Gagal mengunggah template.");
+        const msg = payload.error ?? "Gagal mengunggah template.";
+        setErrorMsg(msg);
+        toast.error(msg);
         return;
       }
 
@@ -118,21 +146,20 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
       }));
       setSelectedFile(null);
       setTemplateName("");
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
 
-      setSuccessMsg(
+      toast.success(
         uploaded.mapping.mode === "placeholder"
-          ? `Template "${uploaded.name}" berhasil diunggah. Periksa daftar penanda yang terdeteksi lalu klik Setujui Template.`
-          : `Template "${uploaded.name}" berhasil diunggah. Tinjau saran pemetaan kolom di bawah lalu klik Setujui Pemetaan & Template.`,
+          ? `Template "${uploaded.name}" berhasil diunggah. Periksa penanda lalu setujui template.`
+          : `Template "${uploaded.name}" berhasil diunggah. Tinjau pemetaan kolom lalu setujui template.`,
       );
 
       startTransition(() => {
         router.refresh();
       });
     } catch {
-      setErrorMsg("Terjadi gangguan jaringan saat mengunggah template.");
+      const msg = "Terjadi gangguan jaringan saat mengunggah template.";
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setIsUploading(false);
     }
@@ -166,21 +193,27 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
     });
   }
 
-  async function handleApproveTemplate(template: ParsedReportTemplate) {
+  function requestApproveTemplate(template: ParsedReportTemplate) {
     setErrorMsg(null);
-    setSuccessMsg(null);
-
     const mappingToSave = draftMappings[template.id] ?? template.mapping;
 
     if (
       mappingToSave.mode === "header" &&
       mappingToSave.columns.every((col) => col.field === null)
     ) {
-      setErrorMsg(
-        "Minimal satu kolom header harus dipetakan sebelum template disetujui.",
-      );
+      const msg =
+        "Minimal satu kolom header harus dipetakan sebelum template disetujui.";
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
+
+    setConfirmTemplate(template);
+  }
+
+  async function handleApproveTemplate(template: ParsedReportTemplate) {
+    setErrorMsg(null);
+    const mappingToSave = draftMappings[template.id] ?? template.mapping;
 
     setApprovingId(template.id);
     try {
@@ -190,7 +223,10 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
       });
 
       if (!res.ok || !res.data) {
-        setErrorMsg(res.error ?? "Gagal menyetujui template.");
+        const msg = res.error ?? "Gagal menyetujui template.";
+        setErrorMsg(msg);
+        setConfirmTemplate(null);
+        toast.error(msg);
         return;
       }
 
@@ -202,7 +238,8 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
         ...prev,
         [updated.id]: updated.mapping,
       }));
-      setSuccessMsg(
+      setConfirmTemplate(null);
+      toast.success(
         `Template "${updated.name}" telah disetujui dan siap dipakai di halaman Laporan.`,
       );
 
@@ -210,138 +247,110 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
         router.refresh();
       });
     } catch {
-      setErrorMsg("Gagal menyimpan persetujuan template.");
+      const msg = "Gagal menyimpan persetujuan template.";
+      setErrorMsg(msg);
+      setConfirmTemplate(null);
+      toast.error(msg);
     } finally {
       setApprovingId(null);
     }
   }
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       {errorMsg && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-danger"
-        >
-          <AlertTriangle
-            className="mt-0.5 h-4 w-4 shrink-0"
-            aria-hidden="true"
-          />
-          <span>{errorMsg}</span>
-        </div>
+        <Alert variant="destructive">
+          <AlertTriangle className="size-4" aria-hidden="true" />
+          <AlertDescription>{errorMsg}</AlertDescription>
+        </Alert>
       )}
 
-      {successMsg && (
-        <div
-          role="status"
-          className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-success"
-        >
-          <CheckCircle2
-            className="mt-0.5 h-4 w-4 shrink-0"
-            aria-hidden="true"
-          />
-          <span>{successMsg}</span>
-        </div>
-      )}
+      <Card className="gap-4 py-5">
+        <CardHeader className="pb-0">
+          <CardTitle className="text-base">Unggah Template Excel (.xlsx)</CardTitle>
+          <CardDescription>
+            Maksimal ukuran file 2 MB. Bisa memakai penanda{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
+              {"{{field}}"}
+            </code>{" "}
+            atau baris header kolom biasa untuk dipetakan.
+          </CardDescription>
+        </CardHeader>
 
-      <section className="rounded-xl border border-slate-200 bg-surface p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-foreground">
-              Unggah Template Excel (.xlsx)
-            </h2>
-            <p className="mt-1 text-xs text-slate-600">
-              Maksimal ukuran file 2 MB. Bisa memakai penanda{" "}
-              <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-foreground">
-                {"{{field}}"}
-              </code>{" "}
-              atau baris header kolom biasa untuk dipetakan.
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-warning-bg px-3.5 py-2.5 text-xs text-warning">
-          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <p>
-            <strong>Catatan:</strong> Makro, pivot table, dan grafik mungkin tidak terbawa.
-          </p>
-        </div>
-
-        <form
-          onSubmit={handleUpload}
-          className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          <div>
-            <label
-              htmlFor="template-file"
-              className="block text-xs font-medium text-slate-700"
-            >
-              File Template (.xlsx, maks 2 MB)
-            </label>
-            <input
-              ref={fileInputRef}
-              id="template-file"
-              type="file"
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              onChange={handleFileChange}
-              className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-foreground file:mr-3 file:rounded file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-foreground hover:file:bg-slate-200 focus-visible:outline-2 focus-visible:outline-primary"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="template-name"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Nama Template
-            </label>
-            <input
-              id="template-name"
-              type="text"
-              value={templateName}
-              onChange={(e) => setTemplateName(e.target.value)}
-              placeholder="Contoh: Rekap Bulanan Operasional"
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-            />
-          </div>
-
-          <div className="flex items-end">
-            <button
-              type="submit"
-              disabled={isUploading || isRefreshing}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
-            >
-              <Upload className="h-4 w-4" aria-hidden="true" />
+        <CardContent className="flex flex-col gap-4">
+          <Alert className="border-amber-200 bg-warning-bg/50">
+            <Info className="size-4 text-warning" aria-hidden="true" />
+            <AlertDescription className="text-xs text-foreground">
               <span>
-                {isUploading ? "Mengunggah & Memeriksa…" : "Unggah Template"}
+                <strong>Catatan:</strong> Makro, pivot table, dan grafik mungkin tidak terbawa saat ekspor.
               </span>
-            </button>
-          </div>
-        </form>
-      </section>
+            </AlertDescription>
+          </Alert>
 
-      <section className="space-y-4">
+          <form onSubmit={handleUpload} className="flex flex-col gap-4">
+            <FileDropzone
+              id="template-file"
+              accept=".xlsx"
+              label="Seret & lepas berkas Excel (.xlsx) di sini, atau klik untuk memilih"
+              helperText="Format .xlsx maksimal 2 MB"
+              selectedFileName={selectedFile?.name ?? null}
+              disabled={isUploading || isRefreshing}
+              onFileSelect={handleFileSelect}
+            />
+
+            <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="template-name" className="text-xs">
+                  Nama Template
+                </Label>
+                <Input
+                  id="template-name"
+                  type="text"
+                  value={templateName}
+                  disabled={isUploading || isRefreshing}
+                  onChange={(e) => setTemplateName(e.target.value)}
+                  placeholder="Contoh: Rekap Bulanan Operasional"
+                />
+              </div>
+
+              <Button
+                type="submit"
+                disabled={isUploading || isRefreshing}
+                className="w-full sm:w-auto"
+              >
+                <Upload className="size-4" aria-hidden="true" />
+                <span>
+                  {isUploading ? "Mengunggah & Memeriksa…" : "Unggah Template"}
+                </span>
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <section className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-foreground">
             Daftar Template Perusahaan ({templates.length})
           </h2>
           {templates.some((t) => t.approved_by !== null) && (
-            <Link
-              href="/reports"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              <span>Buka Halaman Laporan</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
+            <Button variant="link" size="sm" asChild className="h-auto px-0">
+              <Link href="/reports">
+                <span>Buka Halaman Laporan</span>
+                <ArrowRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            </Button>
           )}
         </div>
 
         {templates.length === 0 ? (
-          <div className="rounded-xl border border-slate-200 bg-surface px-5 py-10 text-center text-sm text-slate-600">
-            Belum ada template perusahaan yang diunggah. Unggah file .xlsx di atas untuk mulai memetakan format laporan.
-          </div>
+          <EmptyState
+            Icon={FileSpreadsheet}
+            title="Belum ada template perusahaan"
+            description="Unggah file .xlsx di atas untuk mulai memetakan format laporan perusahaan."
+          />
         ) : (
-          <div className="space-y-4">
+          <div className="flex flex-col gap-4">
             {templates.map((template) => {
               const currentMapping =
                 draftMappings[template.id] ?? template.mapping;
@@ -349,91 +358,75 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
               const isApprovingThis = approvingId === template.id;
 
               return (
-                <article
-                  key={template.id}
-                  className="overflow-hidden rounded-xl border border-slate-200 bg-surface"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-4">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <FileSpreadsheet
-                          className="h-4 w-4 text-primary"
-                          aria-hidden="true"
-                        />
-                        <h3 className="text-sm font-semibold text-foreground">
-                          {template.name}
-                        </h3>
-                        <span
-                          className={
-                            isApproved
-                              ? "inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-success"
-                              : "inline-flex items-center gap-1 rounded-full border border-amber-200 bg-warning-bg px-2.5 py-0.5 text-xs font-medium text-warning"
-                          }
-                        >
+                <Card key={template.id} className="gap-0 overflow-hidden py-0">
+                  <CardHeader className="border-b border-border bg-muted/35 py-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <FileSpreadsheet
+                            className="size-4 text-primary"
+                            aria-hidden="true"
+                          />
+                          <CardTitle className="text-sm">
+                            {template.name}
+                          </CardTitle>
                           {isApproved ? (
-                            <>
+                            <Badge className="border-emerald-200 bg-success-bg text-success">
                               <CheckCircle2
-                                className="h-3.5 w-3.5"
+                                className="size-3"
                                 aria-hidden="true"
                               />
                               <span>Disetujui</span>
-                            </>
+                            </Badge>
                           ) : (
-                            <>
-                              <Clock
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                              />
+                            <Badge className="border-amber-200 bg-warning-bg text-warning">
+                              <Clock className="size-3" aria-hidden="true" />
                               <span>Menunggu Persetujuan</span>
-                            </>
+                            </Badge>
                           )}
-                        </span>
+                        </div>
+                        <CardDescription className="text-xs">
+                          Sheet:{" "}
+                          <span className="font-medium text-foreground">
+                            {currentMapping.sheetName}
+                          </span>{" "}
+                          · Mode:{" "}
+                          <span className="font-medium text-foreground">
+                            {currentMapping.mode === "placeholder"
+                              ? "Penanda {{field}}"
+                              : "Pemetaan Header Kolom"}
+                          </span>{" "}
+                          · Diunggah {formatDateTimeId(template.created_at)}
+                          {isApproved && template.approved_at && (
+                            <> · Disetujui {formatDateTimeId(template.approved_at)}</>
+                          )}
+                        </CardDescription>
                       </div>
-                      <p className="text-xs text-slate-600">
-                        Sheet:{" "}
-                        <span className="font-medium text-foreground">
-                          {currentMapping.sheetName}
-                        </span>{" "}
-                        · Mode:{" "}
-                        <span className="font-medium text-foreground">
-                          {currentMapping.mode === "placeholder"
-                            ? "Penanda {{field}}"
-                            : "Pemetaan Header Kolom"}
-                        </span>{" "}
-                        · Diunggah {formatDateTimeId(template.created_at)}
-                        {isApproved && template.approved_at && (
-                          <>
-                            {" "}
-                            · Disetujui {formatDateTimeId(template.approved_at)}
-                          </>
-                        )}
-                      </p>
+
+                      {isApproved && (
+                        <Button variant="outline" size="sm" asChild>
+                          <Link href="/reports">
+                            <span>Pakai di Laporan</span>
+                            <ArrowRight className="size-3.5" aria-hidden="true" />
+                          </Link>
+                        </Button>
+                      )}
                     </div>
+                  </CardHeader>
 
-                    {isApproved && (
-                      <Link
-                        href="/reports"
-                        className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                      >
-                        <span>Pakai di Laporan</span>
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Link>
-                    )}
-                  </div>
-
-                  <div className="space-y-4 p-5">
+                  <CardContent className="flex flex-col gap-4 py-5">
                     {currentMapping.mode === "placeholder" ? (
-                      <div className="space-y-3">
-                        <div>
-                          <p className="text-xs font-medium text-slate-700">
+                      <div className="flex flex-col gap-4">
+                        <div className="flex flex-col gap-2">
+                          <p className="text-xs font-medium text-foreground">
                             Penanda {"{{field}}"} yang terdeteksi
                           </p>
                           {currentMapping.detectedPlaceholders.length === 0 ? (
-                            <p className="mt-1.5 text-xs text-slate-500">
+                            <p className="text-xs text-muted-foreground">
                               Tidak ada penanda yang terdeteksi pada sheet ini.
                             </p>
                           ) : (
-                            <div className="mt-2 flex flex-wrap gap-2">
+                            <div className="flex flex-wrap gap-2">
                               {currentMapping.detectedPlaceholders.map(
                                 (placeholder) => {
                                   const label =
@@ -441,19 +434,20 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
                                       placeholder as TemplateField
                                     ];
                                   return (
-                                    <span
+                                    <Badge
                                       key={placeholder}
-                                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-foreground"
+                                      variant="secondary"
+                                      className="gap-1.5 rounded-md border border-border px-2.5 py-1 font-normal"
                                     >
                                       <code className="font-mono text-[11px] font-semibold text-primary">
                                         {`{{${placeholder}}}`}
                                       </code>
                                       {label && (
-                                        <span className="text-slate-600">
+                                        <span className="text-muted-foreground">
                                           · {label}
                                         </span>
                                       )}
-                                    </span>
+                                    </Badge>
                                   );
                                 },
                               )}
@@ -462,15 +456,15 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
                         </div>
 
                         {!isApproved && (
-                          <div className="pt-1">
-                            <button
+                          <div>
+                            <Button
                               type="button"
+                              size="sm"
                               disabled={isApprovingThis || isRefreshing}
-                              onClick={() => handleApproveTemplate(template)}
-                              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                              onClick={() => requestApproveTemplate(template)}
                             >
                               <CheckCircle2
-                                className="h-4 w-4"
+                                className="size-4"
                                 aria-hidden="true"
                               />
                               <span>
@@ -478,13 +472,13 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
                                   ? "Menyetujui…"
                                   : "Setujui Template"}
                               </span>
-                            </button>
+                            </Button>
                           </div>
                         )}
                       </div>
                     ) : (
-                      <div className="space-y-4">
-                        <p className="text-xs text-slate-600">
+                      <div className="flex flex-col gap-4">
+                        <p className="text-xs text-muted-foreground">
                           Periksa saran pemetaan kolom di bawah. Pilih{" "}
                           <span className="font-medium text-foreground">
                             Abaikan (tidak dipetakan)
@@ -492,41 +486,40 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
                           untuk kolom yang tidak perlu diisi.
                         </p>
 
-                        <div className="overflow-x-auto rounded-lg border border-slate-200">
-                          <table className="w-full border-collapse text-left text-sm">
-                            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                              <tr>
-                                <th className="px-4 py-2.5">Header Kolom</th>
-                                <th className="px-4 py-2.5">
+                        <div className="overflow-hidden rounded-lg border border-border">
+                          <Table>
+                            <TableHeader className="bg-muted/40">
+                              <TableRow>
+                                <TableHead className="px-4 text-xs font-medium text-muted-foreground">
+                                  Header Kolom
+                                </TableHead>
+                                <TableHead className="px-4 text-xs font-medium text-muted-foreground">
                                   Dipetakan ke Field Laporan
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
+                                </TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
                               {currentMapping.columns.map((col, idx) => {
                                 const selectId = `map-${template.id}-${idx}`;
                                 return (
-                                  <tr
-                                    key={`${col.header}-${idx}`}
-                                    className="hover:bg-slate-50/70"
-                                  >
-                                    <td className="px-4 py-2.5">
+                                  <TableRow key={`${col.header}-${idx}`}>
+                                    <TableCell className="whitespace-normal px-4 py-3">
                                       <p className="font-medium text-foreground">
                                         {col.header}
                                       </p>
                                       {typeof col.colIndex === "number" && (
-                                        <p className="text-xs text-slate-500">
+                                        <p className="text-xs text-muted-foreground">
                                           Kolom ke-{col.colIndex}
                                         </p>
                                       )}
-                                    </td>
-                                    <td className="px-4 py-2.5">
-                                      <label
+                                    </TableCell>
+                                    <TableCell className="px-4 py-3">
+                                      <Label
                                         htmlFor={selectId}
                                         className="sr-only"
                                       >
                                         Pemetaan untuk kolom {col.header}
-                                      </label>
+                                      </Label>
                                       <select
                                         id={selectId}
                                         value={col.field ?? ""}
@@ -537,7 +530,7 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
                                             e.target.value,
                                           )
                                         }
-                                        className="w-full max-w-md rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                                        className="h-9 w-full max-w-md rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
                                       >
                                         <option value="">
                                           Abaikan (tidak dipetakan)
@@ -549,23 +542,23 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
                                           </option>
                                         ))}
                                       </select>
-                                    </td>
-                                  </tr>
+                                    </TableCell>
+                                  </TableRow>
                                 );
                               })}
-                            </tbody>
-                          </table>
+                            </TableBody>
+                          </Table>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-3">
-                          <button
+                          <Button
                             type="button"
+                            size="sm"
                             disabled={isApprovingThis || isRefreshing}
-                            onClick={() => handleApproveTemplate(template)}
-                            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                            onClick={() => requestApproveTemplate(template)}
                           >
                             <CheckCircle2
-                              className="h-4 w-4"
+                              className="size-4"
                               aria-hidden="true"
                             />
                             <span>
@@ -575,17 +568,46 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
                                   ? "Simpan & Setujui Perubahan"
                                   : "Setujui Pemetaan & Template"}
                             </span>
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     )}
-                  </div>
-                </article>
+                  </CardContent>
+                </Card>
               );
             })}
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        open={confirmTemplate !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmTemplate(null);
+        }}
+        title={
+          confirmTemplate?.approved_by !== null
+            ? "Simpan & Setujui Perubahan Template?"
+            : "Setujui Template Laporan?"
+        }
+        description={
+          confirmTemplate
+            ? `Template "${confirmTemplate.name}" akan disetujui dan langsung tersedia di halaman Laporan.`
+            : ""
+        }
+        confirmLabel={
+          confirmTemplate?.approved_by !== null
+            ? "Simpan & Setujui"
+            : "Ya, Setujui Template"
+        }
+        cancelLabel="Batal"
+        isPending={approvingId !== null}
+        onConfirm={() => {
+          if (confirmTemplate) {
+            void handleApproveTemplate(confirmTemplate);
+          }
+        }}
+      />
     </div>
   );
 }

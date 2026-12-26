@@ -1,8 +1,12 @@
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+import { TemplateManager } from "@/app/templates/template-manager";
 import { DashboardShell } from "@/components/dashboard-shell";
+import { PageHeader } from "@/components/layout/page-header";
+import { Button } from "@/components/ui/button";
 import { requireMember } from "@/db/auth";
 import { listReportTemplates } from "@/db/m5-service";
 import { createServerSupabaseClient } from "@/db/supabase-server";
-import { TemplateManager } from "@/app/templates/template-manager";
 
 export default async function TemplatesPage() {
   const auth = await requireMember();
@@ -23,14 +27,18 @@ export default async function TemplatesPage() {
       activeNav="templates"
       pendingReviewCount={reviewCountRes.count ?? 0}
     >
-      <div>
-        <h1 className="text-xl font-semibold text-foreground">
-          Template Laporan
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Unggah format Excel (.xlsx) perusahaan, periksa penanda atau pemetaan kolom, lalu setujui sebelum dipakai di halaman Laporan.
-        </p>
-      </div>
+      <PageHeader
+        title="Template Laporan"
+        description="Unggah format Excel (.xlsx) perusahaan, periksa penanda atau pemetaan kolom, lalu setujui sebelum dipakai di halaman Laporan."
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/reports">
+              <span>Buka Halaman Laporan</span>
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          </Button>
+        }
+      />
 
       <TemplateManager initialTemplates={templates} />
     </DashboardShell>

@@ -1,21 +1,58 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import Papa from "papaparse";
 import {
+  AlertCircle,
   AlertTriangle,
   Banknote,
   CheckCircle2,
+  FileSpreadsheet,
+  GitCompareArrows,
   Link2,
   Link2Off,
+  Loader2,
   Upload,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   confirmReconciliationMatchAction,
   importBankCsvAction,
   markReceiptAsCashAction,
   removeReconciliationMatchAction,
 } from "@/app/actions/m4-actions";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { FileDropzone } from "@/components/ui/file-dropzone";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { StatCard } from "@/components/ui/stat-card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { BankTransactionRow, MatchRow } from "@/db/types";
 import {
   findReconciliationSuggestions,
@@ -33,8 +70,13 @@ interface ReconciliationClientProps {
   matches: MatchRow[];
 }
 
+const NO_BALANCE_COLUMN = "__none__";
+
 function guessColumn(headers: string[], candidates: string[]): string {
-  const lowerHeaders = headers.map((h) => ({ raw: h, lower: h.toLowerCase().trim() }));
+  const lowerHeaders = headers.map((h) => ({
+    raw: h,
+    lower: h.toLowerCase().trim(),
+  }));
   for (const candidate of candidates) {
     const found = lowerHeaders.find((h) => h.lower.includes(candidate));
     if (found) return found.raw;
@@ -48,8 +90,14 @@ export function ReconciliationClient({
   invoices,
   matches,
 }: ReconciliationClientProps) {
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<string>(() =>
+    bankTransactions.length === 0 ? "upload" : "suggestions",
+  );
   const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
-  const [csvRawRows, setCsvRawRows] = useState<Array<Record<string, string | undefined>>>([]);
+  const [csvRawRows, setCsvRawRows] = useState<
+    Array<Record<string, string | undefined>>
+  >([]);
   const [csvFileName, setCsvFileName] = useState<string>("");
   const [mapping, setMapping] = useState<BankCsvColumnMapping>({
     dateColumn: "",
@@ -60,8 +108,15 @@ export function ReconciliationClient({
   });
   const [rowErrors, setRowErrors] = useState<BankCsvRowError[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [manualTargets, setManualTargets] = useState<Record<string, string>>({});
+  const [manualTargets, setManualTargets] = useState<Record<string, string>>(
+    {},
+  );
+  const [pendingUnmatch, setPendingUnmatch] = useState<{
+    matchId: string;
+    label: string;
+  } | null>(null);
+  const [pendingMarkCash, setPendingMarkCash] =
+    useState<ReconciliationReceipt | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const suggestions = useMemo(
@@ -128,12 +183,18 @@ export function ReconciliationClient({
     [invoices, matchedInvoiceIds],
   );
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  const totalSuggestionsCount =
+    suggestions.singleSuggestions.length + suggestions.ambiguousGroups.length;
+
+  function handleFileSelect(file: File | null) {
     setErrorMsg(null);
-    setSuccessMsg(null);
     setRowErrors([]);
-    if (!file) return;
+    if (!file) {
+      setCsvHeaders([]);
+      setCsvRawRows([]);
+      setCsvFileName("");
+      return;
+    }
 
     setCsvFileName(file.name);
     Papa.parse<Record<string, string | undefined>>(file, {
@@ -142,7 +203,9 @@ export function ReconciliationClient({
       complete: (results) => {
         const headers = results.meta.fields ?? [];
         if (headers.length === 0 || results.data.length === 0) {
-          setErrorMsg("File CSV kosong atau tidak memiliki header kolom.");
+          const msg = "File CSV kosong atau tidak memiliki header kolom.";
+          setErrorMsg(msg);
+          toast.error(msg);
           setCsvHeaders([]);
           setCsvRawRows([]);
           return;
@@ -151,14 +214,26 @@ export function ReconciliationClient({
         setCsvRawRows(results.data);
         setMapping({
           dateColumn: guessColumn(headers, ["tanggal", "tgl", "date"]),
-          descriptionColumn: guessColumn(headers, ["keterangan", "uraian", "desc", "memo"]),
+          descriptionColumn: guessColumn(headers, [
+            "keterangan",
+            "uraian",
+            "desc",
+            "memo",
+          ]),
           debitColumn: guessColumn(headers, ["debit", "keluar", "db"]),
-          creditColumn: guessColumn(headers, ["kredit", "credit", "masuk", "cr"]),
+          creditColumn: guessColumn(headers, [
+            "kredit",
+            "credit",
+            "masuk",
+            "cr",
+          ]),
           balanceColumn: guessColumn(headers, ["saldo", "balance"]) || "",
         });
       },
       error: (err) => {
-        setErrorMsg(`Gagal membaca file CSV: ${err.message}`);
+        const msg = `Gagal membaca file CSV: ${err.message}`;
+        setErrorMsg(msg);
+        toast.error(msg);
       },
     });
   }
@@ -166,7 +241,6 @@ export function ReconciliationClient({
   function handleImportCsv(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErrorMsg(null);
-    setSuccessMsg(null);
     setRowErrors([]);
 
     if (csvRawRows.length === 0) {
@@ -185,17 +259,21 @@ export function ReconciliationClient({
       });
 
       if (!res.ok) {
-        setErrorMsg(res.error ?? "Gagal mengimpor mutasi CSV.");
+        const msg = res.error ?? "Gagal mengimpor mutasi CSV.";
+        setErrorMsg(msg);
         setRowErrors(res.rowErrors ?? []);
+        toast.error(msg);
         return;
       }
 
       setCsvHeaders([]);
       setCsvRawRows([]);
       setCsvFileName("");
-      setSuccessMsg(
+      toast.success(
         `Berhasil mengimpor ${res.data?.importedCount ?? 0} baris mutasi bank.`,
       );
+      setActiveTab("suggestions");
+      router.refresh();
     });
   }
 
@@ -205,456 +283,399 @@ export function ReconciliationClient({
     invoiceId: string | null;
   }) {
     setErrorMsg(null);
-    setSuccessMsg(null);
     startTransition(async () => {
       const res = await confirmReconciliationMatchAction(params);
       if (!res.ok) {
-        setErrorMsg(res.error ?? "Gagal mengonfirmasi pasangan.");
+        const msg = res.error ?? "Gagal mengonfirmasi pasangan.";
+        setErrorMsg(msg);
+        toast.error(msg);
         return;
       }
-      setSuccessMsg("Pasangan rekonsiliasi berhasil dikonfirmasi.");
+      setManualTargets((prev) => {
+        const next = { ...prev };
+        delete next[params.bankTransactionId];
+        return next;
+      });
+      toast.success("Pasangan rekonsiliasi berhasil dikonfirmasi.");
+      router.refresh();
     });
   }
 
-  function handleUnmatch(matchId: string) {
+  function confirmUnmatch() {
+    if (!pendingUnmatch) return;
+    const { matchId } = pendingUnmatch;
     setErrorMsg(null);
-    setSuccessMsg(null);
+
     startTransition(async () => {
       const res = await removeReconciliationMatchAction({ matchId });
       if (!res.ok) {
-        setErrorMsg(res.error ?? "Gagal membatalkan pasangan.");
+        const msg = res.error ?? "Gagal melepas pasangan rekonsiliasi.";
+        setErrorMsg(msg);
+        toast.error(msg);
+        setPendingUnmatch(null);
         return;
       }
-      setSuccessMsg("Pasangan rekonsiliasi dibatalkan.");
+      setPendingUnmatch(null);
+      toast.success("Pasangan rekonsiliasi dilepas.");
+      router.refresh();
     });
   }
 
-  function handleMarkCash(receiptId: string) {
+  function confirmMarkCash() {
+    if (!pendingMarkCash) return;
+    const receiptId = pendingMarkCash.id;
     setErrorMsg(null);
-    setSuccessMsg(null);
+
     startTransition(async () => {
       const res = await markReceiptAsCashAction({ receiptId });
       if (!res.ok) {
-        setErrorMsg(res.error ?? "Gagal menandai nota sebagai tunai.");
+        const msg = res.error ?? "Gagal menandai nota sebagai tunai.";
+        setErrorMsg(msg);
+        toast.error(msg);
+        setPendingMarkCash(null);
         return;
       }
-      setSuccessMsg("Nota ditandai sebagai pembayaran tunai.");
+      setPendingMarkCash(null);
+      toast.success("Nota ditandai sebagai pembayaran tunai.");
+      router.refresh();
     });
   }
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-surface p-4">
-          <p className="text-xs font-medium text-slate-600">Saran 1-ke-1</p>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-primary">
-            {suggestions.singleSuggestions.length}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-surface p-4">
-          <p className="text-xs font-medium text-slate-600">Perlu Pilih Manual</p>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-warning">
-            {suggestions.ambiguousGroups.length}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-surface p-4">
-          <p className="text-xs font-medium text-slate-600">Mutasi Belum Cocok</p>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-            {suggestions.unmatchedBankTxnIds.length}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-surface p-4">
-          <p className="text-xs font-medium text-slate-600">Sudah Cocok</p>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-success">
-            {matches.length}
-          </p>
-        </div>
-      </div>
-
-      {errorMsg && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-danger"
-        >
-          <p className="font-medium">{errorMsg}</p>
-          {rowErrors.length > 0 && (
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
-              {rowErrors.slice(0, 10).map((err, idx) => (
-                <li key={`${err.rowNumber}-${err.column}-${idx}`}>
-                  Baris {err.rowNumber}, kolom <strong>{err.column}</strong>:{" "}
-                  {err.message}
-                </li>
-              ))}
-              {rowErrors.length > 10 && (
-                <li>...dan {rowErrors.length - 10} baris bermasalah lainnya.</li>
-              )}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {successMsg && (
-        <div
-          role="status"
-          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-success"
-        >
-          {successMsg}
-        </div>
-      )}
-
-      {/* Unggah & Pemetaan Kolom CSV */}
-      <section className="rounded-xl border border-slate-200 bg-surface p-5">
-        <h2 className="text-base font-semibold text-foreground">
-          Unggah Mutasi Rekening (CSV)
-        </h2>
-        <p className="mt-1 text-xs text-slate-600">
-          Impor file CSV mutasi bank, lalu petakan kolom Tanggal, Keterangan, Debit, dan Kredit.
-        </p>
-
-        <form onSubmit={handleImportCsv} className="mt-4 space-y-4">
-          <div>
-            <label
-              htmlFor="csv-upload"
-              className="block text-xs font-medium text-slate-700"
-            >
-              File Mutasi CSV
-            </label>
-            <input
-              id="csv-upload"
-              type="file"
-              accept=".csv,text/csv"
-              onChange={handleFileChange}
-              className="mt-1 block w-full max-w-md rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 file:mr-3 file:rounded file:border-0 file:bg-slate-100 file:px-3 file:py-1 file:text-xs file:font-medium file:text-slate-700"
-            />
-          </div>
-
-          {csvHeaders.length > 0 && (
-            <>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                <div>
-                  <label
-                    htmlFor="map-date"
-                    className="block text-xs font-medium text-slate-700"
-                  >
-                    Kolom Tanggal
-                  </label>
-                  <select
-                    id="map-date"
-                    value={mapping.dateColumn}
-                    onChange={(e) =>
-                      setMapping((m) => ({ ...m, dateColumn: e.target.value }))
-                    }
-                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-                  >
-                    {csvHeaders.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="map-desc"
-                    className="block text-xs font-medium text-slate-700"
-                  >
-                    Kolom Keterangan
-                  </label>
-                  <select
-                    id="map-desc"
-                    value={mapping.descriptionColumn}
-                    onChange={(e) =>
-                      setMapping((m) => ({
-                        ...m,
-                        descriptionColumn: e.target.value,
-                      }))
-                    }
-                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-                  >
-                    {csvHeaders.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="map-debit"
-                    className="block text-xs font-medium text-slate-700"
-                  >
-                    Kolom Debit (Keluar)
-                  </label>
-                  <select
-                    id="map-debit"
-                    value={mapping.debitColumn}
-                    onChange={(e) =>
-                      setMapping((m) => ({ ...m, debitColumn: e.target.value }))
-                    }
-                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-                  >
-                    {csvHeaders.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="map-credit"
-                    className="block text-xs font-medium text-slate-700"
-                  >
-                    Kolom Kredit (Masuk)
-                  </label>
-                  <select
-                    id="map-credit"
-                    value={mapping.creditColumn}
-                    onChange={(e) =>
-                      setMapping((m) => ({ ...m, creditColumn: e.target.value }))
-                    }
-                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-                  >
-                    {csvHeaders.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="map-balance"
-                    className="block text-xs font-medium text-slate-700"
-                  >
-                    Kolom Saldo (Opsional)
-                  </label>
-                  <select
-                    id="map-balance"
-                    value={mapping.balanceColumn ?? ""}
-                    onChange={(e) =>
-                      setMapping((m) => ({ ...m, balanceColumn: e.target.value }))
-                    }
-                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-                  >
-                    <option value="">(Tidak ada)</option>
-                    {csvHeaders.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <p className="text-xs font-medium text-slate-700">
-                  Pratinjau ({csvRawRows.length} baris ditemukan, menampilkan maksimal 3 baris pertama):
-                </p>
-                <div className="mt-2 overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-slate-600">
-                        <th className="py-1 pr-3">Tanggal</th>
-                        <th className="py-1 pr-3">Keterangan</th>
-                        <th className="py-1 pr-3">Debit</th>
-                        <th className="py-1">Kredit</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {csvRawRows.slice(0, 3).map((r, i) => (
-                        <tr key={i} className="border-b border-slate-100">
-                          <td className="py-1 pr-3">{r[mapping.dateColumn]}</td>
-                          <td className="py-1 pr-3">{r[mapping.descriptionColumn]}</td>
-                          <td className="py-1 pr-3">{r[mapping.debitColumn]}</td>
-                          <td className="py-1">{r[mapping.creditColumn]}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={isPending}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary/90 disabled:opacity-60"
-              >
-                <Upload className="h-4 w-4" aria-hidden="true" />
-                <span>{isPending ? "Mengimpor..." : "Impor Mutasi CSV"}</span>
-              </button>
-            </>
-          )}
-        </form>
+    <div className="flex flex-col gap-6">
+      <section
+        aria-label="Ringkasan rekonsiliasi"
+        className="grid gap-4 sm:grid-cols-3"
+      >
+        <StatCard
+          label="Saran Pasangan"
+          value={totalSuggestionsCount}
+          helper={`${suggestions.singleSuggestions.length} pasti · ${suggestions.ambiguousGroups.length} perlu pilih manual`}
+          Icon={GitCompareArrows}
+          tone={totalSuggestionsCount > 0 ? "primary" : "default"}
+        />
+        <StatCard
+          label="Mutasi Tanpa Pasangan"
+          value={suggestions.unmatchedBankTxnIds.length}
+          helper={`${unmatchedNonCashReceipts.length} nota belum dicocokkan`}
+          Icon={AlertCircle}
+          tone={
+            suggestions.unmatchedBankTxnIds.length > 0 ? "warning" : "default"
+          }
+        />
+        <StatCard
+          label="Sudah Cocok"
+          value={matches.length}
+          helper="Pasangan mutasi terkonfirmasi"
+          Icon={Link2}
+          tone="success"
+        />
       </section>
 
-      {bankTransactions.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-surface px-5 py-10 text-center text-sm text-slate-600">
-          Unggah mutasi CSV untuk mulai mencocokkan transaksi bank dengan nota dan invoice.
-        </div>
-      ) : (
-        <>
-          {/* Saran Pasangan Otomatis (T-18) */}
-          {suggestions.singleSuggestions.length > 0 && (
-            <section className="rounded-xl border border-slate-200 bg-surface p-5">
-              <h2 className="text-base font-semibold text-foreground">
-                Saran Pasangan (±3 Hari)
-              </h2>
-              <p className="mt-1 text-xs text-slate-600">
-                Sistem menemukan satu kandidat dengan nominal persis sama. Periksa lalu konfirmasi.
-              </p>
+      {errorMsg && (
+        <Alert variant="destructive">
+          <AlertTriangle className="size-4" aria-hidden="true" />
+          <AlertDescription className="flex flex-col gap-2">
+            <span className="font-medium">{errorMsg}</span>
+            {rowErrors.length > 0 && (
+              <ul className="flex list-disc flex-col gap-1 pl-5 text-xs">
+                {rowErrors.slice(0, 10).map((err, idx) => (
+                  <li key={`${err.rowNumber}-${err.column}-${idx}`}>
+                    Baris {err.rowNumber}, kolom{" "}
+                    <strong>{err.column}</strong>: {err.message}
+                  </li>
+                ))}
+                {rowErrors.length > 10 && (
+                  <li>
+                    …dan {rowErrors.length - 10} baris bermasalah lainnya.
+                  </li>
+                )}
+              </ul>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
 
-              <div className="mt-4 space-y-3">
-                {suggestions.singleSuggestions.map((item) => {
-                  const txn = txnById.get(item.bankTransactionId);
-                  if (!txn) return null;
-                  return (
-                    <div
-                      key={`${item.bankTransactionId}-${item.targetId}`}
-                      className="flex flex-col justify-between gap-3 rounded-lg border border-slate-200 p-4 sm:flex-row sm:items-center"
-                    >
-                      <div className="space-y-1 text-sm">
-                        <p className="font-medium text-foreground">
-                          Mutasi: {txn.description} ({formatDateId(txn.txn_date)})
-                        </p>
-                        <p className="text-xs text-slate-600">
-                          Cocok dengan{" "}
-                          <strong>
-                            {item.targetType === "receipt" ? "Nota" : "Invoice"}:{" "}
-                            {item.label}
-                          </strong>
-                          {item.sublabel ? ` (${item.sublabel})` : ""} ·{" "}
-                          {formatDateId(item.targetDate)} (selisih {item.dayDiff} hari)
-                        </p>
-                      </div>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-5">
+        <TabsList className="h-auto w-full flex-wrap justify-start gap-1 sm:w-fit">
+          <TabsTrigger value="suggestions" className="flex-none px-3 py-1.5">
+            <span>Saran Pasangan</span>
+            <Badge
+              variant="secondary"
+              className="ml-1 rounded-full px-1.5 py-0 text-[11px] tabular-nums"
+            >
+              {totalSuggestionsCount}
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger value="unmatched" className="flex-none px-3 py-1.5">
+            <span>Mutasi Bank</span>
+            <Badge
+              variant="secondary"
+              className="ml-1 rounded-full px-1.5 py-0 text-[11px] tabular-nums"
+            >
+              {suggestions.unmatchedBankTxnIds.length}
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger value="matched" className="flex-none px-3 py-1.5">
+            <span>Sudah Cocok</span>
+            <Badge
+              variant="secondary"
+              className="ml-1 rounded-full px-1.5 py-0 text-[11px] tabular-nums"
+            >
+              {matches.length}
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger value="upload" className="flex-none px-3 py-1.5">
+            <Upload className="size-3.5" aria-hidden="true" />
+            <span>Unggah CSV</span>
+          </TabsTrigger>
+        </TabsList>
 
-                      <div className="flex items-center gap-3">
-                        <span className="font-semibold tabular-nums text-foreground">
-                          {formatRupiah(item.amount)}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={isPending}
-                          onClick={() =>
-                            handleConfirmMatch({
-                              bankTransactionId: item.bankTransactionId,
-                              receiptId:
-                                item.targetType === "receipt" ? item.targetId : null,
-                              invoiceId:
-                                item.targetType === "invoice" ? item.targetId : null,
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-md bg-success px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-success/90 disabled:opacity-60"
+        {/* Tab 1: Saran Pasangan */}
+        <TabsContent value="suggestions" className="flex flex-col gap-5">
+          {bankTransactions.length === 0 ? (
+            <EmptyState
+              Icon={FileSpreadsheet}
+              title="Unggah mutasi CSV untuk mulai."
+              description="Impor file mutasi rekening agar sistem dapat mencocokkan transaksi bank dengan nota dan invoice secara otomatis."
+              action={
+                <Button type="button" onClick={() => setActiveTab("upload")}>
+                  <Upload className="size-4" aria-hidden="true" />
+                  <span>Unggah CSV</span>
+                </Button>
+              }
+            />
+          ) : totalSuggestionsCount === 0 ? (
+            <EmptyState
+              Icon={CheckCircle2}
+              title="Tidak ada saran pasangan baru"
+              description="Periksa tab Mutasi Bank untuk memasangkan transaksi secara manual atau lihat riwayat pada tab Sudah Cocok."
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setActiveTab("unmatched")}
+                >
+                  <span>Lihat Mutasi Bank</span>
+                </Button>
+              }
+            />
+          ) : (
+            <>
+              {suggestions.singleSuggestions.length > 0 && (
+                <Card>
+                  <CardHeader className="border-b border-border pb-4">
+                    <CardTitle className="text-base">
+                      Saran Pasangan (±3 Hari)
+                    </CardTitle>
+                    <CardDescription>
+                      Sistem menemukan satu kandidat dengan nominal persis sama.
+                      Periksa lalu konfirmasi.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-3 pt-1">
+                    {suggestions.singleSuggestions.map((item) => {
+                      const txn = txnById.get(item.bankTransactionId);
+                      if (!txn) return null;
+                      return (
+                        <div
+                          key={`${item.bankTransactionId}-${item.targetId}`}
+                          className="flex flex-col justify-between gap-3 rounded-lg border border-border bg-card p-4 sm:flex-row sm:items-center"
                         >
-                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Konfirmasi Pasangan</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+                          <div className="flex flex-col gap-1 text-sm">
+                            <p className="font-medium text-foreground">
+                              Mutasi: {txn.description} (
+                              {formatDateId(txn.txn_date)})
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              Cocok dengan{" "}
+                              <strong className="text-foreground">
+                                {item.targetType === "receipt"
+                                  ? "Nota"
+                                  : "Invoice"}
+                                : {item.label}
+                              </strong>
+                              {item.sublabel ? ` (${item.sublabel})` : ""} ·{" "}
+                              {formatDateId(item.targetDate)} (selisih{" "}
+                              {item.dayDiff} hari)
+                            </p>
+                          </div>
 
-          {/* Kandidat Ambigu (T-19) */}
-          {suggestions.ambiguousGroups.length > 0 && (
-            <section className="rounded-xl border border-amber-200 bg-amber-50/40 p-5">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-warning" aria-hidden="true" />
-                <h2 className="text-base font-semibold text-foreground">
-                  Kandidat Ganda — Perlu Pilihan Manual
-                </h2>
-              </div>
-              <p className="mt-1 text-xs text-slate-600">
-                Ada lebih dari satu kandidat dengan nominal sama. Sistem tidak memilih sendiri; silakan pilih pasangan yang benar.
-              </p>
-
-              <div className="mt-4 space-y-4">
-                {suggestions.ambiguousGroups.map((group) => {
-                  const txn = txnById.get(group.bankTransactionId);
-                  if (!txn) return null;
-                  return (
-                    <div
-                      key={group.bankTransactionId}
-                      className="rounded-lg border border-amber-200 bg-white p-4"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">
-                            {txn.description}
-                          </p>
-                          <p className="text-xs text-slate-600">
-                            {formatDateId(txn.txn_date)} · {group.reason}
-                          </p>
-                        </div>
-                        <span className="text-sm font-semibold tabular-nums text-foreground">
-                          {formatRupiah(txn.debit > 0 ? txn.debit : txn.credit)}
-                        </span>
-                      </div>
-
-                      <div className="mt-3 space-y-2">
-                        {group.candidates.map((c) => (
-                          <div
-                            key={`${group.bankTransactionId}-${c.targetId}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 px-3 py-2 text-xs"
-                          >
-                            <div>
-                              <span className="font-medium text-foreground">
-                                {c.targetType === "receipt" ? "Nota" : "Invoice"}:{" "}
-                                {c.label}
-                              </span>
-                              {c.sublabel && (
-                                <span className="text-slate-600">
-                                  {" "}
-                                  ({c.sublabel})
-                                </span>
-                              )}
-                              <span className="text-slate-500">
-                                {" "}
-                                · {formatDateId(c.targetDate)} (selisih {c.dayDiff} hari)
-                              </span>
-                            </div>
-                            <button
+                          <div className="flex items-center justify-between gap-3 sm:justify-end">
+                            <span className="text-right font-semibold tabular-nums text-foreground">
+                              {formatRupiah(item.amount)}
+                            </span>
+                            <Button
                               type="button"
+                              size="sm"
                               disabled={isPending}
                               onClick={() =>
                                 handleConfirmMatch({
-                                  bankTransactionId: group.bankTransactionId,
+                                  bankTransactionId: item.bankTransactionId,
                                   receiptId:
-                                    c.targetType === "receipt" ? c.targetId : null,
+                                    item.targetType === "receipt"
+                                      ? item.targetId
+                                      : null,
                                   invoiceId:
-                                    c.targetType === "invoice" ? c.targetId : null,
+                                    item.targetType === "invoice"
+                                      ? item.targetId
+                                      : null,
                                 })
                               }
-                              className="inline-flex items-center gap-1 rounded bg-primary px-2.5 py-1 font-medium text-white hover:bg-primary/90 disabled:opacity-60"
+                              className="bg-success text-white hover:bg-success/90"
                             >
-                              <Link2 className="h-3 w-3" aria-hidden="true" />
-                              <span>Pilih Pasangan Ini</span>
-                            </button>
+                              <CheckCircle2
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
+                              <span>Konfirmasi Pasangan</span>
+                            </Button>
                           </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+                        </div>
+                      );
+                    })}
+                  </CardContent>
+                </Card>
+              )}
 
-          {/* Mutasi Belum Cocok (Pasangkan Manual) */}
-          {suggestions.unmatchedBankTxnIds.length > 0 && (
-            <section className="overflow-hidden rounded-xl border border-slate-200 bg-surface">
-              <div className="border-b border-slate-200 px-5 py-3.5">
-                <h2 className="text-base font-semibold text-foreground">
+              {suggestions.ambiguousGroups.length > 0 && (
+                <Card className="border-amber-200 bg-warning-bg/30">
+                  <CardHeader className="border-b border-amber-200/70 pb-4">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle
+                        className="size-4 text-warning"
+                        aria-hidden="true"
+                      />
+                      <CardTitle className="text-base">
+                        Kandidat Ganda — Perlu Pilihan Manual
+                      </CardTitle>
+                    </div>
+                    <CardDescription>
+                      Ada lebih dari satu kandidat dengan nominal sama. Sistem
+                      tidak memilih sendiri; silakan pilih pasangan yang benar.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-4 pt-1">
+                    {suggestions.ambiguousGroups.map((group) => {
+                      const txn = txnById.get(group.bankTransactionId);
+                      if (!txn) return null;
+                      return (
+                        <div
+                          key={group.bankTransactionId}
+                          className="flex flex-col gap-3 rounded-lg border border-amber-200 bg-card p-4"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                            <div className="flex flex-col gap-0.5">
+                              <p className="text-sm font-semibold text-foreground">
+                                {txn.description}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {formatDateId(txn.txn_date)} · {group.reason}
+                              </p>
+                            </div>
+                            <span className="text-right text-sm font-semibold tabular-nums text-foreground">
+                              {formatRupiah(
+                                txn.debit > 0 ? txn.debit : txn.credit,
+                              )}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-col gap-2">
+                            {group.candidates.map((c) => (
+                              <div
+                                key={`${group.bankTransactionId}-${c.targetId}`}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-xs"
+                              >
+                                <div>
+                                  <span className="font-medium text-foreground">
+                                    {c.targetType === "receipt"
+                                      ? "Nota"
+                                      : "Invoice"}
+                                    : {c.label}
+                                  </span>
+                                  {c.sublabel && (
+                                    <span className="text-muted-foreground">
+                                      {" "}
+                                      ({c.sublabel})
+                                    </span>
+                                  )}
+                                  <span className="text-muted-foreground">
+                                    {" "}
+                                    · {formatDateId(c.targetDate)} (selisih{" "}
+                                    {c.dayDiff} hari)
+                                  </span>
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  disabled={isPending}
+                                  onClick={() =>
+                                    handleConfirmMatch({
+                                      bankTransactionId:
+                                        group.bankTransactionId,
+                                      receiptId:
+                                        c.targetType === "receipt"
+                                          ? c.targetId
+                                          : null,
+                                      invoiceId:
+                                        c.targetType === "invoice"
+                                          ? c.targetId
+                                          : null,
+                                    })
+                                  }
+                                >
+                                  <Link2 className="size-3" aria-hidden="true" />
+                                  <span>Pilih Pasangan Ini</span>
+                                </Button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </CardContent>
+                </Card>
+              )}
+            </>
+          )}
+        </TabsContent>
+
+        {/* Tab 2: Mutasi Bank (Tanpa Pasangan + Nota Belum Direkonsiliasi) */}
+        <TabsContent value="unmatched" className="flex flex-col gap-5">
+          {suggestions.unmatchedBankTxnIds.length === 0 ? (
+            <EmptyState
+              Icon={CheckCircle2}
+              title={
+                bankTransactions.length === 0
+                  ? "Belum ada mutasi bank"
+                  : "Semua mutasi bank sudah cocok"
+              }
+              description={
+                bankTransactions.length === 0
+                  ? "Unggah mutasi CSV untuk mulai mencocokkan transaksi rekening."
+                  : "Tidak ada mutasi bank yang tersisa tanpa pasangan."
+              }
+              action={
+                bankTransactions.length === 0 ? (
+                  <Button type="button" onClick={() => setActiveTab("upload")}>
+                    <Upload className="size-4" aria-hidden="true" />
+                    <span>Unggah CSV</span>
+                  </Button>
+                ) : null
+              }
+            />
+          ) : (
+            <Card className="overflow-hidden">
+              <CardHeader className="border-b border-border pb-4">
+                <CardTitle className="text-base">
                   Mutasi Bank Tanpa Pasangan
-                </h2>
-              </div>
-              <div className="divide-y divide-slate-100">
+                </CardTitle>
+                <CardDescription>
+                  Pasangkan transaksi mutasi bank secara manual dengan nota
+                  atau invoice yang tersedia.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="divide-y divide-border p-0">
                 {suggestions.unmatchedBankTxnIds.map((txnId) => {
                   const txn = txnById.get(txnId);
                   if (!txn) return null;
@@ -663,54 +684,66 @@ export function ReconciliationClient({
                   return (
                     <div
                       key={txn.id}
-                      className="flex flex-col justify-between gap-3 px-5 py-3.5 lg:flex-row lg:items-center"
+                      className="flex flex-col justify-between gap-3 px-5 py-4 lg:flex-row lg:items-center"
                     >
-                      <div className="text-sm">
+                      <div className="flex flex-col gap-0.5 text-sm">
                         <p className="font-medium text-foreground">
                           {txn.description}
                         </p>
-                        <p className="text-xs text-slate-600">
+                        <p className="text-xs text-muted-foreground">
                           {formatDateId(txn.txn_date)} ·{" "}
-                          {isDebit
-                            ? `Debit ${formatRupiah(txn.debit)}`
-                            : `Kredit ${formatRupiah(txn.credit)}`}
+                          <span className="font-medium tabular-nums text-foreground">
+                            {isDebit
+                              ? `Debit ${formatRupiah(txn.debit)}`
+                              : `Kredit ${formatRupiah(txn.credit)}`}
+                          </span>
                         </p>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          aria-label={`Pilih pasangan untuk ${txn.description}`}
-                          value={selectedTarget}
-                          onChange={(e) =>
+                        <Select
+                          value={selectedTarget || NO_BALANCE_COLUMN}
+                          onValueChange={(val) =>
                             setManualTargets((prev) => ({
                               ...prev,
-                              [txn.id]: e.target.value,
+                              [txn.id]: val === NO_BALANCE_COLUMN ? "" : val,
                             }))
                           }
-                          className="max-w-xs rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          disabled={isPending}
                         >
-                          <option value="">
+                          <SelectTrigger
+                            size="sm"
+                            aria-label={`Pilih pasangan untuk ${txn.description}`}
+                            className="w-full sm:w-72"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={NO_BALANCE_COLUMN}>
+                              {isDebit
+                                ? "-- Pilih nota secara manual --"
+                                : "-- Pilih invoice secara manual --"}
+                            </SelectItem>
                             {isDebit
-                              ? "-- Pilih nota secara manual --"
-                              : "-- Pilih invoice secara manual --"}
-                          </option>
-                          {isDebit
-                            ? unmatchedNonCashReceipts.map((r) => (
-                                <option key={r.id} value={r.id}>
-                                  {r.vendorName ?? "Nota"} ·{" "}
-                                  {formatRupiah(r.totalAmount ?? 0)} (
-                                  {r.docDate ? formatDateId(r.docDate) : "-"})
-                                </option>
-                              ))
-                            : unmatchedApprovedInvoices.map((i) => (
-                                <option key={i.id} value={i.id}>
-                                  {i.clientName} · {formatRupiah(i.amount)} (
-                                  {formatDateId(i.issuedDate)})
-                                </option>
-                              ))}
-                        </select>
-                        <button
+                              ? unmatchedNonCashReceipts.map((r) => (
+                                  <SelectItem key={r.id} value={r.id}>
+                                    {r.vendorName ?? "Nota"} ·{" "}
+                                    {formatRupiah(r.totalAmount ?? 0)} (
+                                    {r.docDate ? formatDateId(r.docDate) : "-"})
+                                  </SelectItem>
+                                ))
+                              : unmatchedApprovedInvoices.map((i) => (
+                                  <SelectItem key={i.id} value={i.id}>
+                                    {i.clientName} · {formatRupiah(i.amount)} (
+                                    {formatDateId(i.issuedDate)})
+                                  </SelectItem>
+                                ))}
+                          </SelectContent>
+                        </Select>
+                        <Button
                           type="button"
+                          variant="outline"
+                          size="sm"
                           disabled={isPending || !selectedTarget}
                           onClick={() =>
                             handleConfirmMatch({
@@ -719,116 +752,425 @@ export function ReconciliationClient({
                               invoiceId: isDebit ? null : selectedTarget,
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-foreground hover:bg-slate-50 disabled:opacity-50"
                         >
-                          <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Link2 className="size-3.5" aria-hidden="true" />
                           <span>Pasangkan</span>
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   );
                 })}
-              </div>
-            </section>
+              </CardContent>
+            </Card>
           )}
-        </>
-      )}
 
-      {/* Nota Non-Tunai yang Belum Direkonsiliasi (Bisa Tandai Tunai) */}
-      {unmatchedNonCashReceipts.length > 0 && (
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-surface">
-          <div className="border-b border-slate-200 px-5 py-3.5">
-            <h2 className="text-base font-semibold text-foreground">
-              Nota Tercatat Belum Direkonsiliasi ({unmatchedNonCashReceipts.length})
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-600">
-              Jika nota dibayar tunai dan tidak muncul di mutasi bank, tandai sebagai tunai.
-            </p>
-          </div>
-          <div className="divide-y divide-slate-100">
-            {unmatchedNonCashReceipts.slice(0, 15).map((r) => (
-              <div
-                key={r.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm"
-              >
-                <div>
-                  <p className="font-medium text-foreground">
-                    {r.vendorName ?? "Vendor tidak diketahui"}
-                    {r.costCenterCode ? ` · ${r.costCenterCode}` : ""}
-                  </p>
-                  <p className="text-xs text-slate-600">
-                    {r.docDate ? formatDateId(r.docDate) : "Tanggal kosong"} ·{" "}
-                    <span className="tabular-nums">
-                      {formatRupiah(r.totalAmount ?? 0)}
-                    </span>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={() => handleMarkCash(r.id)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-foreground hover:bg-slate-50 disabled:opacity-60"
-                >
-                  <Banknote className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Tandai Tunai</span>
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Riwayat Pasangan Terkonfirmasi */}
-      {matches.length > 0 && (
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-surface">
-          <div className="border-b border-slate-200 px-5 py-3.5">
-            <h2 className="text-base font-semibold text-foreground">
-              Pasangan Terkonfirmasi
-            </h2>
-          </div>
-          <div className="divide-y divide-slate-100">
-            {matches.map((m) => {
-              const txn = txnById.get(m.bank_transaction_id);
-              const r = m.receipt_id ? receiptById.get(m.receipt_id) : null;
-              const inv = m.invoice_id ? invoiceById.get(m.invoice_id) : null;
-              return (
-                <div
-                  key={m.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm"
-                >
-                  <div>
-                    <p className="font-medium text-foreground">
-                      {txn?.description ?? "Mutasi bank"} ↔{" "}
-                      {r
-                        ? `Nota: ${r.vendorName ?? "Vendor"}`
-                        : inv
-                          ? `Invoice: ${inv.clientName}`
-                          : "Item"}
-                    </p>
-                    <p className="text-xs text-slate-600">
-                      {txn ? formatDateId(txn.txn_date) : "-"} ·{" "}
-                      <span className="tabular-nums">
-                        {formatRupiah(
-                          txn ? (txn.debit > 0 ? txn.debit : txn.credit) : 0,
-                        )}
-                      </span>
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isPending}
-                    onClick={() => handleUnmatch(m.id)}
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          {unmatchedNonCashReceipts.length > 0 && (
+            <Card className="overflow-hidden">
+              <CardHeader className="border-b border-border pb-4">
+                <CardTitle className="text-base">
+                  Nota Tercatat Belum Direkonsiliasi (
+                  {unmatchedNonCashReceipts.length})
+                </CardTitle>
+                <CardDescription>
+                  Jika nota dibayar tunai dan tidak muncul di mutasi bank,
+                  tandai sebagai tunai.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="divide-y divide-border p-0">
+                {unmatchedNonCashReceipts.slice(0, 15).map((r) => (
+                  <div
+                    key={r.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm"
                   >
-                    <Link2Off className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Batalkan</span>
-                  </button>
+                    <div className="flex flex-col gap-0.5">
+                      <p className="font-medium text-foreground">
+                        {r.vendorName ?? "Vendor tidak diketahui"}
+                        {r.costCenterCode ? ` · ${r.costCenterCode}` : ""}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {r.docDate ? formatDateId(r.docDate) : "Tanggal kosong"}{" "}
+                        ·{" "}
+                        <span className="font-medium tabular-nums text-foreground">
+                          {formatRupiah(r.totalAmount ?? 0)}
+                        </span>
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isPending}
+                      onClick={() => setPendingMarkCash(r)}
+                    >
+                      <Banknote className="size-3.5" aria-hidden="true" />
+                      <span>Tandai Tunai</span>
+                    </Button>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
+
+        {/* Tab 3: Sudah Cocok */}
+        <TabsContent value="matched" className="flex flex-col gap-5">
+          {matches.length === 0 ? (
+            <EmptyState
+              Icon={Link2}
+              title="Belum ada pasangan terkonfirmasi"
+              description="Konfirmasi saran pasangan atau pasangkan mutasi bank secara manual agar tercatat di sini."
+            />
+          ) : (
+            <Card className="overflow-hidden">
+              <CardHeader className="border-b border-border pb-4">
+                <CardTitle className="text-base">
+                  Pasangan Terkonfirmasi
+                </CardTitle>
+                <CardDescription>
+                  Daftar mutasi bank yang sudah dicocokkan dengan nota atau
+                  invoice.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-muted/40 hover:bg-muted/40">
+                        <TableHead className="px-5">Tanggal</TableHead>
+                        <TableHead className="px-5">Mutasi Bank</TableHead>
+                        <TableHead className="px-5">Pasangan</TableHead>
+                        <TableHead className="px-5 text-right">
+                          Nominal
+                        </TableHead>
+                        <TableHead className="px-5 text-right">Aksi</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {matches.map((m) => {
+                        const txn = txnById.get(m.bank_transaction_id);
+                        const r = m.receipt_id
+                          ? receiptById.get(m.receipt_id)
+                          : null;
+                        const inv = m.invoice_id
+                          ? invoiceById.get(m.invoice_id)
+                          : null;
+                        const targetLabel = r
+                          ? `Nota: ${r.vendorName ?? "Vendor"}`
+                          : inv
+                            ? `Invoice: ${inv.clientName}`
+                            : "Item";
+                        const amount = txn
+                          ? txn.debit > 0
+                            ? txn.debit
+                            : txn.credit
+                          : 0;
+
+                        return (
+                          <TableRow key={m.id}>
+                            <TableCell className="px-5 text-muted-foreground">
+                              {txn ? formatDateId(txn.txn_date) : "-"}
+                            </TableCell>
+                            <TableCell className="whitespace-normal px-5 font-medium text-foreground">
+                              {txn?.description ?? "Mutasi bank"}
+                            </TableCell>
+                            <TableCell className="whitespace-normal px-5 text-muted-foreground">
+                              {targetLabel}
+                            </TableCell>
+                            <TableCell className="px-5 text-right font-medium tabular-nums text-foreground">
+                              {formatRupiah(amount)}
+                            </TableCell>
+                            <TableCell className="px-5 text-right">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={isPending}
+                                onClick={() =>
+                                  setPendingUnmatch({
+                                    matchId: m.id,
+                                    label: `${txn?.description ?? "Mutasi bank"} ↔ ${targetLabel}`,
+                                  })
+                                }
+                                className="text-destructive hover:bg-danger-bg hover:text-destructive"
+                              >
+                                <Link2Off
+                                  className="size-3.5"
+                                  aria-hidden="true"
+                                />
+                                <span>Lepas Pasangan</span>
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
+
+        {/* Tab 4: Unggah CSV */}
+        <TabsContent value="upload" className="flex flex-col gap-5">
+          <Card>
+            <CardHeader className="border-b border-border pb-4">
+              <CardTitle className="text-base">
+                Unggah Mutasi Rekening (CSV)
+              </CardTitle>
+              <CardDescription>
+                Impor file CSV mutasi bank, lalu petakan kolom Tanggal,
+                Keterangan, Debit, dan Kredit.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-1">
+              <form
+                onSubmit={handleImportCsv}
+                className="flex flex-col gap-5"
+              >
+                <FileDropzone
+                  id="csv-upload"
+                  accept=".csv,text/csv"
+                  label="Seret & lepas file CSV mutasi rekening di sini"
+                  helperText="Mendukung format .csv dengan baris header di paling atas"
+                  selectedFileName={csvFileName || null}
+                  disabled={isPending}
+                  onFileSelect={handleFileSelect}
+                />
+
+                {csvHeaders.length > 0 && (
+                  <>
+                    <div className="flex flex-col gap-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Pemetaan Kolom CSV
+                      </p>
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                        <div className="flex flex-col gap-1.5">
+                          <Label htmlFor="map-date">Kolom Tanggal</Label>
+                          <Select
+                            value={mapping.dateColumn}
+                            onValueChange={(val) =>
+                              setMapping((m) => ({ ...m, dateColumn: val }))
+                            }
+                            disabled={isPending}
+                          >
+                            <SelectTrigger id="map-date" className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {csvHeaders.map((h) => (
+                                <SelectItem key={h} value={h}>
+                                  {h}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          <Label htmlFor="map-desc">Kolom Keterangan</Label>
+                          <Select
+                            value={mapping.descriptionColumn}
+                            onValueChange={(val) =>
+                              setMapping((m) => ({
+                                ...m,
+                                descriptionColumn: val,
+                              }))
+                            }
+                            disabled={isPending}
+                          >
+                            <SelectTrigger id="map-desc" className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {csvHeaders.map((h) => (
+                                <SelectItem key={h} value={h}>
+                                  {h}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          <Label htmlFor="map-debit">
+                            Kolom Debit (Keluar)
+                          </Label>
+                          <Select
+                            value={mapping.debitColumn}
+                            onValueChange={(val) =>
+                              setMapping((m) => ({ ...m, debitColumn: val }))
+                            }
+                            disabled={isPending}
+                          >
+                            <SelectTrigger id="map-debit" className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {csvHeaders.map((h) => (
+                                <SelectItem key={h} value={h}>
+                                  {h}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          <Label htmlFor="map-credit">
+                            Kolom Kredit (Masuk)
+                          </Label>
+                          <Select
+                            value={mapping.creditColumn}
+                            onValueChange={(val) =>
+                              setMapping((m) => ({ ...m, creditColumn: val }))
+                            }
+                            disabled={isPending}
+                          >
+                            <SelectTrigger id="map-credit" className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {csvHeaders.map((h) => (
+                                <SelectItem key={h} value={h}>
+                                  {h}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          <Label htmlFor="map-balance">
+                            Kolom Saldo (Opsional)
+                          </Label>
+                          <Select
+                            value={mapping.balanceColumn || NO_BALANCE_COLUMN}
+                            onValueChange={(val) =>
+                              setMapping((m) => ({
+                                ...m,
+                                balanceColumn:
+                                  val === NO_BALANCE_COLUMN ? "" : val,
+                              }))
+                            }
+                            disabled={isPending}
+                          >
+                            <SelectTrigger id="map-balance" className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={NO_BALANCE_COLUMN}>
+                                (Tidak ada)
+                              </SelectItem>
+                              {csvHeaders.map((h) => (
+                                <SelectItem key={h} value={h}>
+                                  {h}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2 rounded-xl border border-border bg-muted/30 p-4">
+                      <p className="text-xs font-medium text-foreground">
+                        Pratinjau ({csvRawRows.length} baris ditemukan,
+                        menampilkan maksimal 3 baris pertama):
+                      </p>
+                      <div className="overflow-hidden rounded-lg border border-border bg-card">
+                        <Table>
+                          <TableHeader>
+                            <TableRow className="bg-muted/40 hover:bg-muted/40">
+                              <TableHead className="px-3">Tanggal</TableHead>
+                              <TableHead className="px-3">Keterangan</TableHead>
+                              <TableHead className="px-3 text-right">
+                                Debit
+                              </TableHead>
+                              <TableHead className="px-3 text-right">
+                                Kredit
+                              </TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {csvRawRows.slice(0, 3).map((r, i) => (
+                              <TableRow key={i}>
+                                <TableCell className="px-3 text-xs">
+                                  {r[mapping.dateColumn]}
+                                </TableCell>
+                                <TableCell className="whitespace-normal px-3 text-xs">
+                                  {r[mapping.descriptionColumn]}
+                                </TableCell>
+                                <TableCell className="px-3 text-right text-xs tabular-nums">
+                                  {r[mapping.debitColumn]}
+                                </TableCell>
+                                <TableCell className="px-3 text-right text-xs tabular-nums">
+                                  {r[mapping.creditColumn]}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end">
+                      <Button type="submit" disabled={isPending}>
+                        {isPending ? (
+                          <Loader2
+                            className="size-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Upload className="size-4" aria-hidden="true" />
+                        )}
+                        <span>
+                          {isPending ? "Mengimpor…" : "Impor Mutasi CSV"}
+                        </span>
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </form>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      {/* Dialog Konfirmasi Lepas Pasangan (Destructive) */}
+      <ConfirmDialog
+        open={pendingUnmatch !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingUnmatch(null);
+        }}
+        title="Lepas Pasangan Rekonsiliasi?"
+        description={
+          pendingUnmatch
+            ? `Pasangan "${pendingUnmatch.label}" akan dilepas dan kedua data kembali ke daftar belum cocok.`
+            : ""
+        }
+        confirmLabel="Ya, Lepas Pasangan"
+        variant="destructive"
+        isPending={isPending}
+        onConfirm={confirmUnmatch}
+      />
+
+      {/* Dialog Konfirmasi Tandai Tunai */}
+      <ConfirmDialog
+        open={pendingMarkCash !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingMarkCash(null);
+        }}
+        title="Tandai Nota sebagai Tunai?"
+        description={
+          pendingMarkCash
+            ? `Nota ${pendingMarkCash.vendorName ?? "Vendor tidak diketahui"} sebesar ${formatRupiah(pendingMarkCash.totalAmount ?? 0)} akan ditandai dibayar tunai dan dikeluarkan dari daftar rekonsiliasi bank.`
+            : ""
+        }
+        confirmLabel="Ya, Tandai Tunai"
+        isPending={isPending}
+        onConfirm={confirmMarkCash}
+      />
     </div>
   );
 }

@@ -1,16 +1,31 @@
 import Link from "next/link";
-import { Filter, ReceiptText, Search, X } from "lucide-react";
+import { ArrowRight, Filter, ReceiptText, Search, X } from "lucide-react";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { FlagBadge } from "@/components/flag-badge";
+import { PageHeader } from "@/components/layout/page-header";
 import {
   RECEIPT_STATUS_LABELS,
   StatusBadge,
 } from "@/components/status-badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { escalateStaleClarifications } from "@/db/audit-service";
 import { requireMember } from "@/db/auth";
 import { createServerSupabaseClient } from "@/db/supabase-server";
 import type { ReceiptFlag, ReceiptStatus } from "@/db/types";
 import { formatDateId, formatRupiah } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 interface ReceiptListRow {
   id: string;
@@ -157,247 +172,256 @@ export default async function ReceiptsPage({
     monthFilter || costCenterFilter || flagFilter || statusFilter || queryFilter,
   );
 
+  const quickChips = [
+    {
+      label: "Semua",
+      href: "/receipts",
+      active: !hasActiveFilters,
+    },
+    {
+      label: "Risiko Tinggi",
+      href: "/receipts?flag=red",
+      active: flagFilter === "red" && !statusFilter,
+    },
+    {
+      label: "Perlu Cek",
+      href: "/receipts?flag=yellow",
+      active: flagFilter === "yellow" && !statusFilter,
+    },
+    {
+      label: "Menunggu Tinjauan",
+      href: "/receipts?status=needs_review",
+      active: statusFilter === "needs_review" && !flagFilter,
+    },
+    {
+      label: "Perlu Klarifikasi",
+      href: "/receipts?status=needs_clarification",
+      active: statusFilter === "needs_clarification" && !flagFilter,
+    },
+  ];
+
+  const selectClass =
+    "h-9 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none";
+
   return (
     <DashboardShell
       auth={auth}
       activeNav="receipts"
       pendingReviewCount={pendingReviewCount}
     >
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            Daftar Nota
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Seluruh nota masuk {auth.organization.name}. Pilih nota untuk melihat
-            foto asli, temuan, dan riwayat keputusan.
-          </p>
-        </div>
-        <p className="text-xs font-medium tabular-nums text-slate-600">
-          Menampilkan {filteredReceipts.length} nota
-        </p>
+      <PageHeader
+        title="Daftar Nota"
+        description={`Seluruh nota masuk ${auth.organization.name}. Pilih nota untuk melihat foto asli, temuan, dan riwayat keputusan.`}
+        actions={
+          <span className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium tabular-nums text-muted-foreground">
+            Menampilkan {filteredReceipts.length} nota
+          </span>
+        }
+      />
+
+      <div className="flex flex-wrap items-center gap-2" role="navigation" aria-label="Filter cepat nota">
+        {quickChips.map((chip) => (
+          <Link
+            key={chip.label}
+            href={chip.href}
+            className={cn(
+              "inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              chip.active
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+          >
+            {chip.label}
+          </Link>
+        ))}
       </div>
 
-      <section
-        aria-label="Filter daftar nota"
-        className="rounded-xl border border-slate-200 bg-surface p-4 sm:p-5"
-      >
-        <form
-          method="GET"
-          action="/receipts"
-          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6"
-        >
-          <div>
-            <label
-              htmlFor="filter-q"
-              className="mb-1 block text-xs font-medium text-slate-700"
-            >
-              Cari Vendor
-            </label>
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400"
-                aria-hidden="true"
-              />
-              <input
-                id="filter-q"
-                name="q"
-                type="search"
-                defaultValue={queryFilter}
-                placeholder="Nama vendor..."
-                className="w-full rounded-lg border border-slate-300 bg-surface py-2 pr-3 pl-8 text-sm text-foreground placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+      <Card>
+        <CardContent className="p-4 sm:p-5">
+          <form
+            method="GET"
+            action="/receipts"
+            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6"
+          >
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="filter-q" className="text-xs">
+                Cari Vendor
+              </Label>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="filter-q"
+                  name="q"
+                  type="search"
+                  defaultValue={queryFilter}
+                  placeholder="Nama vendor..."
+                  className="h-9 pl-8"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="filter-month" className="text-xs">
+                Periode (Bulan)
+              </Label>
+              <Input
+                id="filter-month"
+                name="month"
+                type="month"
+                defaultValue={monthFilter}
+                className="h-9"
               />
             </div>
-          </div>
 
-          <div>
-            <label
-              htmlFor="filter-month"
-              className="mb-1 block text-xs font-medium text-slate-700"
-            >
-              Periode (Bulan)
-            </label>
-            <input
-              id="filter-month"
-              name="month"
-              type="month"
-              defaultValue={monthFilter}
-              className="w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="filter-cost-center"
-              className="mb-1 block text-xs font-medium text-slate-700"
-            >
-              Trip / Vila
-            </label>
-            <select
-              id="filter-cost-center"
-              name="costCenterId"
-              defaultValue={costCenterFilter}
-              className="w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-            >
-              <option value="">Semua trip/vila</option>
-              {costCenters.map((cc) => (
-                <option key={cc.id} value={cc.id}>
-                  {cc.code} · {cc.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="filter-flag"
-              className="mb-1 block text-xs font-medium text-slate-700"
-            >
-              Tingkat Risiko
-            </label>
-            <select
-              id="filter-flag"
-              name="flag"
-              defaultValue={flagFilter}
-              className="w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-            >
-              <option value="">Semua tingkat risiko</option>
-              <option value="red">Risiko Tinggi</option>
-              <option value="yellow">Perlu Cek</option>
-              <option value="green">Aman</option>
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="filter-status"
-              className="mb-1 block text-xs font-medium text-slate-700"
-            >
-              Status
-            </label>
-            <select
-              id="filter-status"
-              name="status"
-              defaultValue={statusFilter}
-              className="w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-            >
-              <option value="">Semua status</option>
-              {(
-                Object.entries(RECEIPT_STATUS_LABELS) as Array<
-                  [ReceiptStatus, string]
-                >
-              ).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-end gap-2">
-            <button
-              type="submit"
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              <Filter className="h-4 w-4" aria-hidden="true" />
-              <span>Terapkan</span>
-            </button>
-            {hasActiveFilters && (
-              <Link
-                href="/receipts"
-                aria-label="Hapus semua filter"
-                className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-surface p-2 text-slate-600 transition-colors hover:bg-slate-50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="filter-cost-center" className="text-xs">
+                Trip / Vila
+              </Label>
+              <select
+                id="filter-cost-center"
+                name="costCenterId"
+                defaultValue={costCenterFilter}
+                className={selectClass}
               >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            )}
-          </div>
-        </form>
-      </section>
+                <option value="">Semua trip/vila</option>
+                {costCenters.map((cc) => (
+                  <option key={cc.id} value={cc.id}>
+                    {cc.code} · {cc.name}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-      <section
-        aria-label="Tabel daftar nota"
-        className="overflow-hidden rounded-xl border border-slate-200 bg-surface"
-      >
-        {filteredReceipts.length === 0 ? (
-          <div className="px-6 py-14 text-center">
-            <ReceiptText
-              className="mx-auto h-9 w-9 text-slate-400"
-              aria-hidden="true"
-            />
-            <p className="mt-3 text-base font-medium text-foreground">
-              {hasActiveFilters
-                ? "Tidak ada nota yang cocok dengan filter."
-                : "Belum ada nota masuk. Kirim foto nota pertama lewat chat."}
-            </p>
-            {hasActiveFilters && (
-              <div className="mt-3">
-                <Link
-                  href="/receipts"
-                  className="inline-flex items-center rounded-lg border border-slate-300 bg-surface px-3.5 py-1.5 text-sm font-medium text-foreground hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="filter-flag" className="text-xs">
+                Tingkat Risiko
+              </Label>
+              <select
+                id="filter-flag"
+                name="flag"
+                defaultValue={flagFilter}
+                className={selectClass}
+              >
+                <option value="">Semua tingkat risiko</option>
+                <option value="red">Risiko Tinggi</option>
+                <option value="yellow">Perlu Cek</option>
+                <option value="green">Aman</option>
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="filter-status" className="text-xs">
+                Status
+              </Label>
+              <select
+                id="filter-status"
+                name="status"
+                defaultValue={statusFilter}
+                className={selectClass}
+              >
+                <option value="">Semua status</option>
+                {(
+                  Object.entries(RECEIPT_STATUS_LABELS) as Array<
+                    [ReceiptStatus, string]
+                  >
+                ).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-end gap-2">
+              <Button type="submit" className="h-9 flex-1 gap-1.5">
+                <Filter className="size-3.5" aria-hidden="true" />
+                <span>Terapkan</span>
+              </Button>
+              {hasActiveFilters && (
+                <Button
+                  asChild
+                  variant="outline"
+                  size="icon"
+                  className="size-9 shrink-0"
                 >
-                  Reset filter
-                </Link>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                  <th className="px-4 py-3">Tanggal</th>
-                  <th className="px-4 py-3">Vendor</th>
-                  <th className="px-4 py-3">No. Nota</th>
-                  <th className="px-4 py-3">Trip/Vila</th>
-                  <th className="px-4 py-3">Kategori</th>
-                  <th className="px-4 py-3">Tingkat Risiko</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Total</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {filteredReceipts.map((receipt) => {
-                  const detailHref = `/receipts/${receipt.id}`;
-                  return (
-                    <tr
-                      key={receipt.id}
-                      className="transition-colors hover:bg-slate-50/80"
-                    >
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                        <Link
-                          href={detailHref}
-                          tabIndex={-1}
-                          className="block focus:outline-none"
-                        >
+                  <Link href="/receipts" aria-label="Hapus semua filter">
+                    <X className="size-4" aria-hidden="true" />
+                  </Link>
+                </Button>
+              )}
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card className="overflow-hidden">
+        <CardContent className="p-0">
+          {filteredReceipts.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                Icon={ReceiptText}
+                title={
+                  hasActiveFilters
+                    ? "Tidak ada nota yang cocok dengan filter."
+                    : "Belum ada nota masuk."
+                }
+                description={
+                  hasActiveFilters
+                    ? "Coba ubah atau hapus sebagian filter untuk melihat daftar nota lainnya."
+                    : "Kirim foto nota pertama lewat chat agar langsung terbaca dan tercatat."
+                }
+                action={
+                  hasActiveFilters ? (
+                    <Button asChild variant="outline" size="sm">
+                      <Link href="/receipts">Reset filter</Link>
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead className="px-4">Tanggal</TableHead>
+                    <TableHead className="px-4">Vendor</TableHead>
+                    <TableHead className="px-4">No. Nota</TableHead>
+                    <TableHead className="px-4">Trip / Vila</TableHead>
+                    <TableHead className="px-4">Kategori</TableHead>
+                    <TableHead className="px-4">Tingkat Risiko</TableHead>
+                    <TableHead className="px-4">Status</TableHead>
+                    <TableHead className="px-4 text-right">Total</TableHead>
+                    <TableHead className="px-4 text-right">
+                      <span className="sr-only">Aksi</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredReceipts.map((receipt) => {
+                    const detailHref = `/receipts/${receipt.id}`;
+                    return (
+                      <TableRow key={receipt.id}>
+                        <TableCell className="whitespace-nowrap px-4 text-muted-foreground">
                           {receipt.doc_date
                             ? formatDateId(receipt.doc_date)
                             : "—"}
-                        </Link>
-                      </td>
-                      <td className="px-4 py-3 font-medium text-foreground">
-                        <Link
-                          href={detailHref}
-                          className="text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                        >
-                          {receipt.vendors?.name ?? "Belum terbaca"}
-                        </Link>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                        <Link
-                          href={detailHref}
-                          tabIndex={-1}
-                          className="block focus:outline-none"
-                        >
+                        </TableCell>
+                        <TableCell className="px-4 font-medium">
+                          <Link
+                            href={detailHref}
+                            className="text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {receipt.vendors?.name ?? "Belum terbaca"}
+                          </Link>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-4 text-muted-foreground">
                           {receipt.receipt_number ?? "—"}
-                        </Link>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                        <Link
-                          href={detailHref}
-                          tabIndex={-1}
-                          className="block focus:outline-none"
-                        >
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-4 text-muted-foreground">
                           {receipt.cost_centers ? (
                             <span title={receipt.cost_centers.name}>
                               {receipt.cost_centers.code}
@@ -405,54 +429,46 @@ export default async function ReceiptsPage({
                           ) : (
                             "—"
                           )}
-                        </Link>
-                      </td>
-                      <td className="px-4 py-3 capitalize text-slate-700">
-                        <Link
-                          href={detailHref}
-                          tabIndex={-1}
-                          className="block focus:outline-none"
-                        >
+                        </TableCell>
+                        <TableCell className="px-4 capitalize text-muted-foreground">
                           {receipt.category ?? "—"}
-                        </Link>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <Link
-                          href={detailHref}
-                          tabIndex={-1}
-                          className="inline-block focus:outline-none"
-                        >
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-4">
                           <FlagBadge flag={receipt.flag} />
-                        </Link>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <Link
-                          href={detailHref}
-                          tabIndex={-1}
-                          className="inline-block focus:outline-none"
-                        >
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-4">
                           <StatusBadge status={receipt.status} />
-                        </Link>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-foreground">
-                        <Link
-                          href={detailHref}
-                          tabIndex={-1}
-                          className="block focus:outline-none"
-                        >
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-4 text-right font-medium tabular-nums text-foreground">
                           {receipt.total_amount !== null
                             ? formatRupiah(Number(receipt.total_amount))
                             : "—"}
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-4 text-right">
+                          <Button
+                            asChild
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-xs text-muted-foreground hover:text-primary"
+                          >
+                            <Link href={detailHref}>
+                              <span>Detail</span>
+                              <ArrowRight
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
+                            </Link>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </DashboardShell>
   );
 }
