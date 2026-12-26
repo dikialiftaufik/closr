@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   LogOut,
   ReceiptText,
+  Settings,
   ShieldCheck,
   Wallet,
 } from "lucide-react";
@@ -33,7 +34,8 @@ type NavKey =
   | "closing"
   | "reports"
   | "templates"
-  | "audit";
+  | "audit"
+  | "settings";
 
 const NAV_ITEMS: Array<{
   key: NavKey;
@@ -51,6 +53,7 @@ const NAV_ITEMS: Array<{
   { key: "reports", href: "/reports", label: "Laporan", Icon: BarChart3 },
   { key: "templates", href: "/templates", label: "Template", Icon: FileUp },
   { key: "audit", href: "/audit", label: "Jejak Audit", Icon: History },
+  { key: "settings", href: "/settings", label: "Pengaturan", Icon: Settings },
 ];
 
 interface DashboardShellProps {

@@ -22,6 +22,22 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   upload_report_template: "Unggah template laporan",
   approve_report_template: "Setujui pemetaan template",
   export_report: "Unduh laporan",
+  download_invoice_pdf: "Unduh PDF invoice",
+  close_period: "Tutup periode bulanan",
+  upsert_staff: "Kelola data staf lapangan",
+  create_cost_center: "Tambah trip/vila",
+  upsert_reference_price: "Kelola harga acuan",
+  update_audit_thresholds: "Ubah ambang audit",
+};
+
+export const RECEIPT_SOURCE_LABELS: Record<string, string> = {
+  whatsapp_image: "Foto / Dokumen Chat",
+  whatsapp_audio: "Pesan Suara (Voice Note)",
+  whatsapp_text: "Catatan Teks (Tanpa Foto)",
+  telegram_image: "Foto / Dokumen Chat",
+  telegram_audio: "Pesan Suara (Voice Note)",
+  telegram_text: "Catatan Teks (Tanpa Foto)",
+  manual: "Input Manual",
 };
 
 export const INVOICE_TYPE_LABELS: Record<"dp" | "settlement" | "addon", string> = {

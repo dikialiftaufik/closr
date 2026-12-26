@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ExternalLink, FileText, Maximize2, X } from "lucide-react";
+import { ExternalLink, FileText, Maximize2, Mic, X } from "lucide-react";
 
 interface ReceiptImageViewerProps {
   src: string;
   alt: string;
   isPdf?: boolean;
+  isAudio?: boolean;
   maxHeightClass?: string;
 }
 
@@ -14,6 +15,7 @@ export function ReceiptImageViewer({
   src,
   alt,
   isPdf = false,
+  isAudio = false,
   maxHeightClass = "max-h-[540px]",
 }: ReceiptImageViewerProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -26,6 +28,31 @@ export function ReceiptImageViewer({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen]);
+
+  if (isAudio) {
+    return (
+      <div className="w-full space-y-3 rounded-lg border border-slate-200 bg-white p-4">
+        <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
+          <Mic className="h-4 w-4 text-primary" aria-hidden="true" />
+          <span>Rekaman Pesan Suara (Voice Note)</span>
+        </div>
+        <audio controls src={src} className="w-full" aria-label={alt}>
+          Browser tidak mendukung pemutar audio.
+        </audio>
+        <div className="flex justify-end">
+          <a
+            href={src}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+          >
+            <span>Buka Audio di Tab Baru</span>
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+        </div>
+      </div>
+    );
+  }
 
   if (isPdf) {
     return (

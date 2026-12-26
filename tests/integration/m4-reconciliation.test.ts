@@ -24,7 +24,8 @@ type TableName =
   | "bank_transactions"
   | "matches"
   | "receipts"
-  | "audit_logs";
+  | "audit_logs"
+  | "periods";
 
 class InMemoryM4Db {
   private seq = 1;
@@ -35,6 +36,7 @@ class InMemoryM4Db {
     matches: [],
     receipts: [],
     audit_logs: [],
+    periods: [],
   };
 
   nextUuid(): string {

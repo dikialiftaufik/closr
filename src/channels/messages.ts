@@ -16,28 +16,33 @@ const STAFF_SAFE_STATUS_LABELS: Record<ReceiptStatus, string> = {
 export const BOT_MESSAGES = {
   firstGreeting: [
     "Halo! Ini Closr 👋",
-    "Asisten pencatatan nota buat tour operator dan pengelola vila. Kirim aja foto nota (JPG/JPEG/PNG/WEBP) atau file PDF ke sini, jangan lupa kasih kode trip/vila di caption (contoh: BALI-012).",
+    "Asisten pencatatan nota buat tour operator dan pengelola vila. Kirim foto nota (JPG/JPEG/PNG/WEBP), dokumen PDF, pesan suara (voice note), atau catatan teks ke sini. Jangan lupa tulis kode trip/vila (contoh: BALI-012).",
     "",
-    "Info dari file yang dikirim bakal diproses dan disimpan perusahaan buat pencatatan keuangan.",
+    "Info dari file, audio, atau teks yang dikirim bakal diproses dan disimpan perusahaan buat pencatatan keuangan.",
     "",
-    "Perintah yang bisa dipakai sekarang:",
+    "Perintah yang bisa dipakai:",
     "/start - tampilkan panduan & daftar perintah",
     "/help - bantuan cepat cara kirim nota",
     "/trip - lihat daftar kode trip/vila yang aktif",
     "/status - cek status 5 nota terakhir yang dikirim",
+    "/voice - catat pengeluaran lewat voice note atau teks",
     "/tips - tips foto nota biar langsung kebaca",
     "",
-    "Kirim Nota & Klarifikasi",
-    "• Kirim foto atau dokumen PDF nota + caption kode trip/vila",
+    "Cara Kirim Bukti:",
+    "• Foto / PDF nota + caption kode trip/vila (contoh: BALI-012)",
+    "• Voice note (OGG) atau ketik langsung, misal: /voice Bensin 150rb di SPBU Kuta BALI-012",
     "• Kalau bot nanya tanggal atau kode trip/vila, cukup balas chat ini",
-    "",
-    "Segera Hadir (M4–M6)",
-    "/summary - ringkasan pengeluaran & daftar periksa - coming soon",
-    "/invoice - cek status invoice trip/vila - coming soon",
-    "/voice - catat pengeluaran lewat voice note atau teks - coming soon",
-    "/report - info laporan & template perusahaan - coming soon",
-    "/close - cek status tutup periode bulanan - coming soon",
   ].join("\n"),
+  voiceGuide: [
+    "🎙️ Cara catat pengeluaran lewat voice note atau teks:",
+    "1. Kirim langsung pesan suara (voice note) menyebutkan nama tempat, barang, nominal, dan kode trip/vila.",
+    "2. Atau ketik langsung, contoh:",
+    "   /voice Beli bensin 150rb di SPBU Kuta BALI-012",
+    "",
+    "Catatan tanpa foto nota tetap tercatat, dan otomatis masuk antrean pengecekan tim keuangan ya.",
+  ].join("\n"),
+  dashboardOnlyCommand: (command: string) =>
+    `Fitur ${command} dikelola oleh tim keuangan dan pemilik usaha lewat dashboard web Closr ya. Ketik /start untuk lihat perintah staf lapangan.`,
   photoTips: [
     "📸 Tips kirim nota biar langsung kebaca:",
     "1. Pastikan seluruh nota kelihatan dari atas sampai total bawah.",
@@ -92,7 +97,9 @@ export const BOT_MESSAGES = {
   failedProcessing:
     "Notanya udah masuk, tapi belum berhasil kebaca. Tim keuangan nanti bantu proses ulang ya.",
   unsupportedFile:
-    "Format atau ukuran filenya nggak cocok nih. Kirim foto JPG, JPEG, PNG, WEBP, atau file PDF maksimal 10 MB ya.",
+    "Format atau ukuran filenya nggak cocok nih. Kirim foto JPG, JPEG, PNG, WEBP, file PDF, atau pesan suara OGG maksimal 10 MB ya.",
+  unreadableAudioOrText:
+    "Nominal pengeluarannya belum ketangkap nih. Coba kirim ulang voice note atau teks yang jelas menyebut nominal dan tempat belanjanya ya.",
   costCenterNotFound: (code: string) =>
     `Kode trip/vila "${code}" nggak ketemu. Coba balas pakai kode trip/vila yang aktif ya.`,
   missingCostCenter: (amount: number | null) =>

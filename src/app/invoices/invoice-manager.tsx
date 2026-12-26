@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { CheckCircle2, PlusCircle, Send } from "lucide-react";
+import { CheckCircle2, Download, Lock, PlusCircle, Send } from "lucide-react";
 import {
   createInvoiceAction,
   transitionInvoiceStatusAction,
@@ -335,31 +335,48 @@ export function InvoiceManager({ costCenters, invoices }: InvoiceManagerProps) {
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
-                      {inv.status === "draft" && (
-                        <button
-                          type="button"
-                          disabled={isPending}
-                          onClick={() => handleTransition(inv.id, "approved")}
-                          className="inline-flex items-center gap-1.5 rounded-md bg-success px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-success/90 disabled:opacity-60"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Setujui</span>
-                        </button>
-                      )}
-                      {inv.status === "approved" && (
-                        <button
-                          type="button"
-                          disabled={isPending}
-                          onClick={() => handleTransition(inv.id, "sent")}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-slate-50 disabled:opacity-60"
-                        >
-                          <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Tandai Terkirim</span>
-                        </button>
-                      )}
-                      {inv.status === "sent" && (
-                        <span className="text-xs text-slate-500">Selesai</span>
-                      )}
+                      <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                        {inv.status === "draft" && (
+                          <>
+                            <span
+                              title="Setujui invoice terlebih dahulu untuk mengunduh PDF"
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-400"
+                            >
+                              <Lock className="h-3 w-3" aria-hidden="true" />
+                              <span>PDF</span>
+                            </span>
+                            <button
+                              type="button"
+                              disabled={isPending}
+                              onClick={() => handleTransition(inv.id, "approved")}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-success px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-success/90 disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Setujui</span>
+                            </button>
+                          </>
+                        )}
+                        {(inv.status === "approved" || inv.status === "sent") && (
+                          <a
+                            href={`/api/invoices/${inv.id}/pdf`}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-primary/30 bg-blue-50/70 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-blue-100/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                          >
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Unduh PDF</span>
+                          </a>
+                        )}
+                        {inv.status === "approved" && (
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => handleTransition(inv.id, "sent")}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-slate-50 disabled:opacity-60"
+                          >
+                            <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Tandai Terkirim</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

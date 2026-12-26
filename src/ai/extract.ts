@@ -5,7 +5,7 @@ import {
   type Schema,
   type SchemaUnion,
 } from "@google/genai";
-import { buildExtractionPromptV1 } from "./prompts";
+import { buildExtractionPromptV1, buildTextExpensePromptV1 } from "./prompts";
 import { extractionSchema, PROMPT_VERSION, type Extraction } from "./schemas";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
@@ -314,6 +314,99 @@ export async function extractReceiptWithGemini<T = Extraction>(
 
   throw new ExtractionFailedError(
     "Ekstraksi bukti gagal setelah mencoba model utama dan model cadangan.",
+    { attempts, lastError },
+  );
+}
+
+export interface ExtractTextExpenseInput {
+  text: string;
+  prompt?: string;
+  promptVersion?: string;
+  client?: GenAIClientLike;
+  primaryModel?: string;
+  fallbackModel?: string;
+}
+
+/**
+ * Ekstraksi catatan pengeluaran dari pesan teks staf tanpa foto nota (F13).
+ * Memakai skema JSON terstruktur, validasi Zod, serta mekanisme retry & fallback yang sama.
+ */
+export async function extractTextExpenseWithGemini(
+  input: ExtractTextExpenseInput,
+): Promise<ExtractionResult<Extraction>> {
+  const trimmed = input.text.trim();
+  if (!trimmed) {
+    throw new Error("Teks pengeluaran kosong.");
+  }
+
+  const client = input.client ?? createDefaultClient();
+  const { primaryModel, fallbackModel } = resolveModels(input);
+  const prompt = input.prompt ?? buildTextExpensePromptV1(trimmed);
+  const promptVersion = input.promptVersion ?? PROMPT_VERSION;
+  const validate = (raw: unknown) => extractionSchema.parse(raw);
+
+  const contents: GenerateContentParameters["contents"] = [prompt];
+  const attempts: ExtractionAttempt[] = [];
+  let lastError: unknown;
+
+  const primaryAttempt = await runExtractionAttempt({
+    client,
+    model: primaryModel,
+    contents,
+    responseSchema: EXTRACTION_RESPONSE_SCHEMA,
+    validate,
+  });
+  if (primaryAttempt.ok) {
+    return { data: primaryAttempt.data, model: primaryModel, promptVersion };
+  }
+
+  lastError = primaryAttempt.error;
+  attempts.push({
+    model: primaryModel,
+    phase: "primary",
+    error: formatErrorMessage(primaryAttempt.error),
+  });
+
+  if (primaryAttempt.kind === "validation_error") {
+    const retryAttempt = await runExtractionAttempt({
+      client,
+      model: primaryModel,
+      contents,
+      responseSchema: EXTRACTION_RESPONSE_SCHEMA,
+      validate,
+    });
+    if (retryAttempt.ok) {
+      return { data: retryAttempt.data, model: primaryModel, promptVersion };
+    }
+
+    lastError = retryAttempt.error;
+    attempts.push({
+      model: primaryModel,
+      phase: "primary_retry",
+      error: formatErrorMessage(retryAttempt.error),
+    });
+  }
+
+  const fallbackAttempt = await runExtractionAttempt({
+    client,
+    model: fallbackModel,
+    contents,
+    responseSchema: EXTRACTION_RESPONSE_SCHEMA,
+    validate,
+  });
+  if (fallbackAttempt.ok) {
+    return { data: fallbackAttempt.data, model: fallbackModel, promptVersion };
+  }
+
+  lastError = fallbackAttempt.error;
+  attempts.push({
+    model: fallbackModel,
+    phase: "fallback",
+    error: formatErrorMessage(fallbackAttempt.error),
+  });
+
+  throw new ExtractionFailedError(
+    "Ekstraksi catatan teks gagal setelah mencoba model utama dan model cadangan.",
     { attempts, lastError },
   );
 }

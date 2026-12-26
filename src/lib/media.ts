@@ -30,6 +30,9 @@ export function normalizeMediaMimeType(mimeType: string): string {
   if (base === "image/jpg" || base === "image/pjpeg") {
     return "image/jpeg";
   }
+  if (base === "audio/oga" || base === "audio/opus") {
+    return "audio/ogg";
+  }
   return base;
 }
 

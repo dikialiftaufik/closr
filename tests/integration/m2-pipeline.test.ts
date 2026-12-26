@@ -737,7 +737,7 @@ describe("M2 intake pipeline integration", () => {
     expect(sentReplies[0]?.text).toContain("✅ Tercatat");
   });
 
-  it("handles /start, /trip, /status, and coming-soon slash commands", async () => {
+  it("handles /start, /trip, /status, /tips, and dashboard-only slash commands", async () => {
     const deps: PipelineDeps = {
       supabase: db.asSupabaseClient(),
       adapter,
@@ -746,7 +746,7 @@ describe("M2 intake pipeline integration", () => {
     await processIncomingMessage(deps, createTextIncoming(201, "/start"));
     expect(sentReplies[0]?.text).toContain("/trip");
     expect(sentReplies[0]?.text).toContain("/status");
-    expect(sentReplies[0]?.text).toContain("- coming soon");
+    expect(sentReplies[0]?.text).toContain("/voice");
 
     await processIncomingMessage(deps, createTextIncoming(202, "/trip"));
     expect(sentReplies[1]?.text).toContain("BALI-012");
@@ -758,6 +758,6 @@ describe("M2 intake pipeline integration", () => {
     expect(sentReplies[3]?.text).toContain("Tips kirim nota");
 
     await processIncomingMessage(deps, createTextIncoming(205, "/summary"));
-    expect(sentReplies[4]?.text).toContain("coming soon");
+    expect(sentReplies[4]?.text).toContain("dashboard web Closr");
   });
 });

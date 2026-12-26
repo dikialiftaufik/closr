@@ -1,16 +1,17 @@
 import Link from "next/link";
-import {
-  AlertCircle,
-  ArrowRight,
-  CheckCircle2,
-} from "lucide-react";
+import { AlertCircle, ArrowRight, CheckCircle2 } from "lucide-react";
+import { PeriodClosingPanel } from "@/app/closing/period-closing-panel";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { requireMember } from "@/db/auth";
 import { createServerSupabaseClient } from "@/db/supabase-server";
 import {
-  buildClosingChecklist,
-  type InvoiceStatus,
-} from "@/domain/reconciliation";
+  buildPeriodClosingChecklist,
+  collectAvailablePeriodMonths,
+  extractJakartaPeriodMonth,
+  isValidPeriodMonth,
+  type PeriodStatus,
+} from "@/domain/periods";
+import type { InvoiceStatus } from "@/domain/reconciliation";
 import { formatDateId, formatRupiah } from "@/lib/format";
 
 interface ReceiptClosingJoin {
@@ -18,67 +19,167 @@ interface ReceiptClosingJoin {
   status: string;
   total_amount: number | null;
   payment_method: string | null;
+  doc_date: string | null;
+  created_at: string;
   vendors: { name: string } | null;
 }
 
-export default async function ClosingPage() {
+interface PeriodRow {
+  id: string;
+  month: string;
+  status: PeriodStatus;
+  closed_by: string | null;
+  closed_at: string | null;
+}
+
+export default async function ClosingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ period?: string }>;
+}) {
+  const { period: requestedPeriod } = await searchParams;
   const auth = await requireMember();
   const supabase = await createServerSupabaseClient();
 
-  const [receiptsRes, txnsRes, invoicesRes, matchesRes, reviewCountRes] =
-    await Promise.all([
-      supabase
-        .from("receipts")
-        .select("id, status, total_amount, payment_method, vendors(name)")
-        .eq("org_id", auth.organization.id),
-      supabase
-        .from("bank_transactions")
-        .select("id, txn_date, description, debit, credit")
-        .eq("org_id", auth.organization.id),
-      supabase
-        .from("invoices")
-        .select("id, client_name, amount, status")
-        .eq("org_id", auth.organization.id),
-      supabase
-        .from("matches")
-        .select("bank_transaction_id, receipt_id, invoice_id")
-        .eq("org_id", auth.organization.id),
-      supabase
-        .from("receipts")
-        .select("id", { count: "exact", head: true })
-        .eq("org_id", auth.organization.id)
-        .eq("status", "needs_review"),
-    ]);
+  const [
+    receiptsRes,
+    txnsRes,
+    invoicesRes,
+    matchesRes,
+    periodsRes,
+    membersRes,
+    reviewCountRes,
+  ] = await Promise.all([
+    supabase
+      .from("receipts")
+      .select(
+        "id, status, total_amount, payment_method, doc_date, created_at, vendors(name)",
+      )
+      .eq("org_id", auth.organization.id),
+    supabase
+      .from("bank_transactions")
+      .select("id, txn_date, description, debit, credit")
+      .eq("org_id", auth.organization.id),
+    supabase
+      .from("invoices")
+      .select("id, client_name, amount, status, issued_date")
+      .eq("org_id", auth.organization.id),
+    supabase
+      .from("matches")
+      .select("bank_transaction_id, receipt_id, invoice_id")
+      .eq("org_id", auth.organization.id),
+    supabase
+      .from("periods")
+      .select("id, month, status, closed_by, closed_at")
+      .eq("org_id", auth.organization.id)
+      .order("month", { ascending: false }),
+    supabase
+      .from("members")
+      .select("user_id, full_name")
+      .eq("org_id", auth.organization.id),
+    supabase
+      .from("receipts")
+      .select("id", { count: "exact", head: true })
+      .eq("org_id", auth.organization.id)
+      .eq("status", "needs_review"),
+  ]);
 
-  const checklist = buildClosingChecklist({
-    receipts: ((receiptsRes.data ?? []) as unknown as ReceiptClosingJoin[]).map(
-      (r) => ({
-        id: r.id,
-        status: r.status,
-        totalAmount: r.total_amount,
-        vendorName: r.vendors?.name ?? null,
-        paymentMethod: r.payment_method,
-      }),
-    ),
-    bankTransactions: (txnsRes.data ?? []).map((b) => ({
-      id: b.id as string,
-      txnDate: b.txn_date as string,
-      description: b.description as string,
+  const rawReceipts = (receiptsRes.data ?? []) as unknown as ReceiptClosingJoin[];
+  const rawTxns = (txnsRes.data ?? []) as Array<{
+    id: string;
+    txn_date: string;
+    description: string;
+    debit: number;
+    credit: number;
+  }>;
+  const rawInvoices = (invoicesRes.data ?? []) as Array<{
+    id: string;
+    client_name: string;
+    amount: number;
+    status: InvoiceStatus;
+    issued_date: string;
+  }>;
+  const rawMatches = (matchesRes.data ?? []) as Array<{
+    bank_transaction_id: string;
+    receipt_id: string | null;
+    invoice_id: string | null;
+  }>;
+  const periods = (periodsRes.data ?? []) as PeriodRow[];
+
+  const memberNameMap = new Map<string, string>();
+  for (const m of (membersRes.data ?? []) as Array<{
+    user_id: string;
+    full_name: string;
+  }>) {
+    memberNameMap.set(m.user_id, m.full_name);
+  }
+
+  const fallbackMonth =
+    extractJakartaPeriodMonth(new Date().toISOString()) ?? "2026-12";
+  const availableMonths = collectAvailablePeriodMonths({
+    receipts: rawReceipts.map((r) => ({
+      docDate: r.doc_date,
+      createdAt: r.created_at,
+    })),
+    bankTransactions: rawTxns.map((b) => ({ txnDate: b.txn_date })),
+    invoices: rawInvoices.map((i) => ({ issuedDate: i.issued_date })),
+    periods: periods.map((p) => ({ month: p.month })),
+    fallbackMonth,
+  });
+
+  const selectedMonth =
+    requestedPeriod && isValidPeriodMonth(requestedPeriod)
+      ? requestedPeriod
+      : (availableMonths[0] ?? fallbackMonth);
+
+  if (!availableMonths.includes(selectedMonth)) {
+    availableMonths.unshift(selectedMonth);
+  }
+
+  const selectedPeriodRow = periods.find((p) => p.month === selectedMonth);
+  const periodStatus: PeriodStatus = selectedPeriodRow?.status ?? "open";
+
+  const checklist = buildPeriodClosingChecklist({
+    month: selectedMonth,
+    receipts: rawReceipts.map((r) => ({
+      id: r.id,
+      status: r.status,
+      totalAmount: r.total_amount !== null ? Number(r.total_amount) : null,
+      vendorName: r.vendors?.name ?? null,
+      paymentMethod: r.payment_method,
+      docDate: r.doc_date,
+      createdAt: r.created_at,
+    })),
+    bankTransactions: rawTxns.map((b) => ({
+      id: b.id,
+      txnDate: b.txn_date,
+      description: b.description,
       debit: Number(b.debit),
       credit: Number(b.credit),
     })),
-    invoices: (invoicesRes.data ?? []).map((i) => ({
-      id: i.id as string,
-      clientName: i.client_name as string,
+    invoices: rawInvoices.map((i) => ({
+      id: i.id,
+      clientName: i.client_name,
       amount: Number(i.amount),
-      status: i.status as InvoiceStatus,
+      status: i.status,
+      issuedDate: i.issued_date,
     })),
-    matches: (matchesRes.data ?? []).map((m) => ({
-      bankTransactionId: m.bank_transaction_id as string,
-      receiptId: (m.receipt_id as string | null) ?? null,
-      invoiceId: (m.invoice_id as string | null) ?? null,
+    matches: rawMatches.map((m) => ({
+      bankTransactionId: m.bank_transaction_id,
+      receiptId: m.receipt_id ?? null,
+      invoiceId: m.invoice_id ?? null,
     })),
   });
+
+  const closedMonthsList = periods
+    .filter((p) => p.status === "closed")
+    .map((p) => ({
+      month: p.month,
+      closedAt: p.closed_at,
+      closedByName: p.closed_by
+        ? (memberNameMap.get(p.closed_by) ?? null)
+        : null,
+    }));
 
   const checklistItems = [
     {
@@ -143,40 +244,27 @@ export default async function ClosingPage() {
     >
       <div>
         <h1 className="text-xl font-semibold text-foreground">
-          Daftar Periksa Tutup Buku
+          Tutup Buku & Penguncian Periode
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Pastikan seluruh nota, mutasi rekening, dan invoice sudah bersih sebelum periode ditutup.
+          Pastikan seluruh nota, mutasi rekening, dan invoice pada periode berjalan sudah bersih, lalu tutup periode agar data terkunci.
         </p>
       </div>
 
-      <div
-        className={`flex items-center justify-between gap-4 rounded-xl border p-5 ${
-          checklist.isReadyToClose
-            ? "border-emerald-200 bg-emerald-50"
-            : "border-amber-200 bg-amber-50/70"
-        }`}
-      >
-        <div className="flex items-center gap-3">
-          {checklist.isReadyToClose ? (
-            <CheckCircle2 className="h-6 w-6 shrink-0 text-success" aria-hidden="true" />
-          ) : (
-            <AlertCircle className="h-6 w-6 shrink-0 text-warning" aria-hidden="true" />
-          )}
-          <div>
-            <p className="text-sm font-semibold text-foreground">
-              {checklist.isReadyToClose
-                ? "Semua daftar periksa bersih — siap tutup buku"
-                : "Masih ada item yang perlu diselesaikan sebelum tutup buku"}
-            </p>
-            <p className="text-xs text-slate-600">
-              {checklist.isReadyToClose
-                ? "Tidak ada nota menggantung, mutasi tanpa pasangan, atau invoice draf."
-                : "Klik tautan pada masing-masing bagian di bawah untuk menyelesaikan masalah."}
-            </p>
-          </div>
-        </div>
-      </div>
+      <PeriodClosingPanel
+        selectedMonth={selectedMonth}
+        availableMonths={availableMonths}
+        periodStatus={periodStatus}
+        closedAt={selectedPeriodRow?.closed_at ?? null}
+        closedByName={
+          selectedPeriodRow?.closed_by
+            ? (memberNameMap.get(selectedPeriodRow.closed_by) ?? null)
+            : null
+        }
+        isReadyToClose={checklist.isReadyToClose}
+        actorRole={auth.member.role}
+        closedMonthsList={closedMonthsList}
+      />
 
       <div className="space-y-4">
         {checklistItems.map((section) => {
@@ -211,7 +299,7 @@ export default async function ClosingPage() {
                   </div>
                 </div>
 
-                {!isClean && (
+                {!isClean && periodStatus === "open" && (
                   <Link
                     href={section.href}
                     className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-primary hover:bg-slate-50"

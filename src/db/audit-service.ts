@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { normalizeVendorName } from "@/ai/normalize";
 import type { Extraction } from "@/ai/schemas";
+import { ensurePeriodOpenForDates } from "@/db/m6-service";
 import {
   canMemberDecideReceipt,
   type DecisionActorRole,
@@ -441,7 +442,9 @@ export async function decideReceipt(
 
   const { data: receipt, error: receiptError } = await supabase
     .from("receipts")
-    .select("id, org_id, staff_id, status, flag, total_amount, updated_at")
+    .select(
+      "id, org_id, staff_id, status, flag, total_amount, doc_date, updated_at",
+    )
     .eq("org_id", input.orgId)
     .eq("id", input.receiptId)
     .maybeSingle();
@@ -451,6 +454,17 @@ export async function decideReceipt(
       ok: false,
       code: "NOT_FOUND",
       error: "Nota tidak ditemukan.",
+    };
+  }
+
+  const periodCheck = await ensurePeriodOpenForDates(supabase, input.orgId, [
+    receipt.doc_date as string | null,
+  ]);
+  if (!periodCheck.allowed) {
+    return {
+      ok: false,
+      code: "FORBIDDEN",
+      error: periodCheck.error,
     };
   }
 
@@ -675,6 +689,14 @@ export async function updateReceiptFields(
     };
   }
 
+  const periodCheck = await ensurePeriodOpenForDates(supabase, input.orgId, [
+    beforeRow.doc_date as string | null,
+    input.docDate,
+  ]);
+  if (!periodCheck.allowed) {
+    return { ok: false, error: periodCheck.error };
+  }
+
   let vendorId = beforeRow.vendor_id as string | null;
   if (input.vendorName && input.vendorName.trim().length > 0) {
     const normalized = normalizeVendorName(input.vendorName);
@@ -819,6 +841,14 @@ export async function upsertBudget(
       return { ok: false, error: "Pos anggaran tidak ditemukan." };
     }
 
+    const periodCheck = await ensurePeriodOpenForDates(supabase, input.orgId, [
+      beforeRow.month as string | null,
+      input.month,
+    ]);
+    if (!periodCheck.allowed) {
+      return { ok: false, error: periodCheck.error };
+    }
+
     const { error: updateErr } = await supabase
       .from("budgets")
       .update({
@@ -844,6 +874,13 @@ export async function upsertBudget(
     });
 
     return { ok: true, budgetId: input.budgetId };
+  }
+
+  const periodCheck = await ensurePeriodOpenForDates(supabase, input.orgId, [
+    input.month,
+  ]);
+  if (!periodCheck.allowed) {
+    return { ok: false, error: periodCheck.error };
   }
 
   const { data: created, error: insertErr } = await supabase

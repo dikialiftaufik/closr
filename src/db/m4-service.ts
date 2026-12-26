@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { ensurePeriodOpenForDates } from "@/db/m6-service";
 import {
   canTransitionInvoiceStatus,
   parseBankCsvRows,
@@ -83,6 +84,13 @@ export async function createInvoice(
     return { ok: false, error: "Trip atau vila tidak ditemukan." };
   }
 
+  const periodCheck = await ensurePeriodOpenForDates(supabase, params.orgId, [
+    parsed.data.issuedDate,
+  ]);
+  if (!periodCheck.allowed) {
+    return { ok: false, error: periodCheck.error };
+  }
+
   const { data: created, error } = await supabase
     .from("invoices")
     .insert({
@@ -131,13 +139,20 @@ export async function transitionInvoiceStatus(
 ): Promise<ServiceResult> {
   const { data: existing, error: fetchError } = await supabase
     .from("invoices")
-    .select("id, status, client_name, amount, type")
+    .select("id, status, client_name, amount, type, issued_date")
     .eq("org_id", params.orgId)
     .eq("id", params.invoiceId)
     .maybeSingle();
 
   if (fetchError || !existing) {
     return { ok: false, error: "Invoice tidak ditemukan." };
+  }
+
+  const periodCheck = await ensurePeriodOpenForDates(supabase, params.orgId, [
+    existing.issued_date as string | null,
+  ]);
+  if (!periodCheck.allowed) {
+    return { ok: false, error: periodCheck.error };
   }
 
   const currentStatus = existing.status as InvoiceStatus;
@@ -213,6 +228,15 @@ export async function importBankTransactionsFromCsv(
     };
   }
 
+  const periodCheck = await ensurePeriodOpenForDates(
+    supabase,
+    params.orgId,
+    parsedCsv.rows.map((r) => r.txnDate),
+  );
+  if (!periodCheck.allowed) {
+    return { ok: false, error: periodCheck.error };
+  }
+
   const batchId = `${params.batchName.slice(0, 40)}-${Date.now()}`;
   const insertRows = parsedCsv.rows.map((r) => ({
     org_id: params.orgId,
@@ -278,13 +302,20 @@ export async function confirmReconciliationMatch(
 
   const { data: bankTxn } = await supabase
     .from("bank_transactions")
-    .select("id, debit, credit")
+    .select("id, debit, credit, txn_date")
     .eq("org_id", params.orgId)
     .eq("id", parsed.data.bankTransactionId)
     .maybeSingle();
 
   if (!bankTxn) {
     return { ok: false, error: "Mutasi bank tidak ditemukan." };
+  }
+
+  const periodCheck = await ensurePeriodOpenForDates(supabase, params.orgId, [
+    bankTxn.txn_date as string | null,
+  ]);
+  if (!periodCheck.allowed) {
+    return { ok: false, error: periodCheck.error };
   }
 
   const { data: existingMatch } = await supabase
@@ -382,6 +413,20 @@ export async function removeReconciliationMatch(
     return { ok: false, error: "Pasangan rekonsiliasi tidak ditemukan." };
   }
 
+  const { data: linkedTxn } = await supabase
+    .from("bank_transactions")
+    .select("txn_date")
+    .eq("org_id", params.orgId)
+    .eq("id", existing.bank_transaction_id)
+    .maybeSingle();
+
+  const periodCheck = await ensurePeriodOpenForDates(supabase, params.orgId, [
+    (linkedTxn?.txn_date as string | null | undefined) ?? null,
+  ]);
+  if (!periodCheck.allowed) {
+    return { ok: false, error: periodCheck.error };
+  }
+
   const { error } = await supabase
     .from("matches")
     .delete()
@@ -417,13 +462,20 @@ export async function markReceiptAsCash(
 ): Promise<ServiceResult> {
   const { data: existing } = await supabase
     .from("receipts")
-    .select("id, payment_method")
+    .select("id, payment_method, doc_date")
     .eq("org_id", params.orgId)
     .eq("id", params.receiptId)
     .maybeSingle();
 
   if (!existing) {
     return { ok: false, error: "Nota tidak ditemukan." };
+  }
+
+  const periodCheck = await ensurePeriodOpenForDates(supabase, params.orgId, [
+    existing.doc_date as string | null,
+  ]);
+  if (!periodCheck.allowed) {
+    return { ok: false, error: periodCheck.error };
   }
 
   const { error } = await supabase

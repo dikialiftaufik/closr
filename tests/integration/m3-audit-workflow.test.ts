@@ -28,7 +28,8 @@ type TableName =
   | "vendors"
   | "receipt_items"
   | "audit_findings"
-  | "audit_logs";
+  | "audit_logs"
+  | "periods";
 
 class InMemoryAuditDb {
   readonly tables: Record<TableName, Row[]> = {
@@ -43,6 +44,7 @@ class InMemoryAuditDb {
     receipt_items: [],
     audit_findings: [],
     audit_logs: [],
+    periods: [],
   };
 
   private counters: Record<string, number> = {};

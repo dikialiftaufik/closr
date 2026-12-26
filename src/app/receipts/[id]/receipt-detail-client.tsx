@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Edit3,
+  Lock,
   OctagonAlert,
   RotateCcw,
   Save,
@@ -43,6 +44,8 @@ interface ReceiptDetailClientProps {
   costCenters: CostCenterOption[];
   actorRole: MemberRole;
   hasOverBudgetFinding: boolean;
+  isPeriodLocked?: boolean;
+  lockedPeriodLabel?: string | null;
 }
 
 const ACTION_META: Record<
@@ -80,6 +83,8 @@ export function ReceiptDetailClient({
   costCenters,
   actorRole,
   hasOverBudgetFinding,
+  isPeriodLocked = false,
+  lockedPeriodLabel = null,
 }: ReceiptDetailClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -112,7 +117,9 @@ export function ReceiptDetailClient({
   const [editError, setEditError] = useState<string | null>(null);
 
   const canEdit =
-    receipt.status !== "approved" && receipt.status !== "rejected";
+    !isPeriodLocked &&
+    receipt.status !== "approved" &&
+    receipt.status !== "rejected";
   const financeBlockedApprove =
     hasOverBudgetFinding && actorRole !== "owner";
 
@@ -207,6 +214,18 @@ export function ReceiptDetailClient({
 
   return (
     <div className="space-y-5">
+      {isPeriodLocked && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-lg border border-slate-300 bg-slate-100 px-3.5 py-2.5 text-xs text-slate-700"
+        >
+          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-slate-600" aria-hidden="true" />
+          <p>
+            Periode <strong>{lockedPeriodLabel ?? "ini"}</strong> sudah ditutup dan terkunci. Data maupun status nota tidak dapat diubah lagi.
+          </p>
+        </div>
+      )}
+
       {successNotice && (
         <div
           role="status"
@@ -495,8 +514,9 @@ export function ReceiptDetailClient({
       </section>
 
       {/* Tombol Aksi Keputusan (menempel di bawah pada layar ponsel sesuai DESIGN.md) */}
-      {(receipt.status === "needs_review" ||
-        receipt.status === "auto_recorded") && (
+      {!isPeriodLocked &&
+        (receipt.status === "needs_review" ||
+          receipt.status === "auto_recorded") && (
         <section
           aria-label="Keputusan nota"
           className="sticky bottom-0 z-10 rounded-xl border border-slate-200 bg-surface/95 p-4 shadow-sm backdrop-blur sm:static sm:shadow-none"

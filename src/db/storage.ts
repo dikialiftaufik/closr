@@ -5,7 +5,7 @@ export function buildReceiptStoragePath(
   orgId: string,
   receiptId: string,
   date: Date = new Date(),
-  extension: "jpg" | "pdf" = "jpg",
+  extension: "jpg" | "pdf" | "ogg" = "jpg",
 ): string {
   const yyyy = date.getUTCFullYear();
   const mm = String(date.getUTCMonth() + 1).padStart(2, "0");
@@ -17,10 +17,15 @@ export async function uploadReceiptFile(
   orgId: string,
   receiptId: string,
   buffer: Buffer,
-  contentType: "image/jpeg" | "application/pdf",
+  contentType: "image/jpeg" | "application/pdf" | "audio/ogg",
 ): Promise<string> {
   const { SUPABASE_STORAGE_BUCKET } = getServerSupabaseEnv();
-  const extension = contentType === "application/pdf" ? "pdf" : "jpg";
+  const extension =
+    contentType === "application/pdf"
+      ? "pdf"
+      : contentType === "audio/ogg"
+        ? "ogg"
+        : "jpg";
   const path = buildReceiptStoragePath(orgId, receiptId, new Date(), extension);
 
   const { error } = await supabase.storage

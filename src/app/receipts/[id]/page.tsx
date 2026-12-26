@@ -1,21 +1,32 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Copy, FileImage, History, ShieldAlert } from "lucide-react";
+import {
+  ArrowLeft,
+  Copy,
+  FileImage,
+  History,
+  MessageSquareText,
+  Mic,
+  ShieldAlert,
+} from "lucide-react";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { FlagBadge } from "@/components/flag-badge";
 import { ReceiptImageViewer } from "@/components/receipt-image-viewer";
 import { StatusBadge } from "@/components/status-badge";
 import { requireMember } from "@/db/auth";
+import { getClosedPeriodMonths } from "@/db/m6-service";
 import { createReceiptSignedUrl } from "@/db/storage";
 import { createServerSupabaseClient } from "@/db/supabase-server";
 import type { ReceiptFlag, ReceiptStatus } from "@/db/types";
+import { extractPeriodMonth, formatPeriodMonthLabel } from "@/domain/periods";
 import { formatDateId, formatDateTimeId, formatRupiah } from "@/lib/format";
-import { AUDIT_ACTION_LABELS } from "@/lib/labels";
+import { AUDIT_ACTION_LABELS, RECEIPT_SOURCE_LABELS } from "@/lib/labels";
 import { ReceiptDetailClient } from "./receipt-detail-client";
 
 interface ReceiptDetailRow {
   id: string;
   org_id: string;
+  source: string;
   receipt_number: string | null;
   doc_date: string | null;
   total_amount: number | null;
@@ -23,6 +34,7 @@ interface ReceiptDetailRow {
   cost_center_id: string | null;
   payment_method: "cash" | "transfer" | "card" | "ewallet" | "other" | null;
   file_path: string | null;
+  extraction: { _meta?: { raw_text?: string } } | null;
   confidence: number | null;
   status: ReceiptStatus;
   flag: ReceiptFlag;
@@ -71,7 +83,7 @@ export default async function ReceiptDetailPage({
   const { data: receiptRaw, error } = await supabase
     .from("receipts")
     .select(
-      "id, org_id, receipt_number, doc_date, total_amount, category, cost_center_id, payment_method, file_path, confidence, status, flag, duplicate_of, created_at, vendors(name), cost_centers(code, name), staff(name)",
+      "id, org_id, source, receipt_number, doc_date, total_amount, category, cost_center_id, payment_method, file_path, extraction, confidence, status, flag, duplicate_of, created_at, vendors(name), cost_centers(code, name), staff(name)",
     )
     .eq("org_id", auth.organization.id)
     .eq("id", id)
@@ -181,6 +193,18 @@ export default async function ReceiptDetailPage({
   }
 
   const hasOverBudgetFinding = findings.some((f) => f.rule_id === "B-01");
+  const closedMonths = await getClosedPeriodMonths(supabase, auth.organization.id);
+  const receiptMonth = extractPeriodMonth(receipt.doc_date);
+  const isPeriodLocked = Boolean(receiptMonth && closedMonths.has(receiptMonth));
+  const lockedPeriodLabel =
+    isPeriodLocked && receiptMonth
+      ? formatPeriodMonthLabel(receiptMonth)
+      : null;
+  const isAudioFile =
+    receipt.file_path?.toLowerCase().endsWith(".ogg") ?? false;
+  const isTextSource =
+    receipt.source === "telegram_text" || receipt.source === "whatsapp_text";
+  const rawStaffText = receipt.extraction?._meta?.raw_text ?? null;
 
   return (
     <DashboardShell auth={auth} activeNav="receipts">
@@ -201,7 +225,8 @@ export default async function ReceiptDetailPage({
             <StatusBadge status={receipt.status} />
           </div>
           <p className="text-xs text-slate-600">
-            Pengirim: {receipt.staff?.name ?? "Manual"} · Masuk{" "}
+            Pengirim: {receipt.staff?.name ?? "Manual"} · Sumber:{" "}
+            {RECEIPT_SOURCE_LABELS[receipt.source] ?? receipt.source} · Masuk{" "}
             {formatDateTimeId(receipt.created_at)}
             {receipt.confidence !== null
               ? ` · Keyakinan AI ${Math.round(Number(receipt.confidence) * 100)}%`
@@ -216,20 +241,48 @@ export default async function ReceiptDetailPage({
           <section className="overflow-hidden rounded-xl border border-slate-200 bg-surface">
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
-                <FileImage className="h-4 w-4 text-primary" aria-hidden="true" />
-                Foto Nota Asli
+                {isAudioFile ? (
+                  <Mic className="h-4 w-4 text-primary" aria-hidden="true" />
+                ) : isTextSource ? (
+                  <MessageSquareText
+                    className="h-4 w-4 text-primary"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <FileImage
+                    className="h-4 w-4 text-primary"
+                    aria-hidden="true"
+                  />
+                )}
+                {isAudioFile
+                  ? "Pesan Suara (Voice Note)"
+                  : isTextSource
+                    ? "Catatan Teks Staf (Tanpa Foto)"
+                    : "Foto Nota Asli"}
               </span>
-              <span className="text-[11px] text-slate-500">
-                Tautan aman (5 menit)
-              </span>
+              {signedImageUrl && (
+                <span className="text-[11px] text-slate-500">
+                  Tautan aman (5 menit)
+                </span>
+              )}
             </div>
             <div className="flex min-h-72 items-center justify-center bg-slate-100 p-4">
               {signedImageUrl ? (
                 <ReceiptImageViewer
                   src={signedImageUrl}
-                  alt={`Foto nota ${receipt.vendors?.name ?? receipt.id}`}
+                  alt={`Bukti nota ${receipt.vendors?.name ?? receipt.id}`}
                   isPdf={receipt.file_path?.toLowerCase().endsWith(".pdf") ?? false}
+                  isAudio={isAudioFile}
                 />
+              ) : isTextSource ? (
+                <div className="w-full space-y-2 rounded-lg border border-amber-200 bg-amber-50/70 p-4 text-left">
+                  <p className="text-xs font-semibold text-warning">
+                    Dikirim sebagai teks tanpa foto bukti
+                  </p>
+                  <p className="whitespace-pre-wrap text-sm text-slate-800">
+                    {rawStaffText ?? "Teks asli tidak tersimpan."}
+                  </p>
+                </div>
               ) : (
                 <p className="text-center text-xs text-slate-500">
                   Foto nota tidak tersedia atau belum diunggah.
@@ -367,6 +420,8 @@ export default async function ReceiptDetailPage({
             costCenters={costCenters}
             actorRole={auth.member.role}
             hasOverBudgetFinding={hasOverBudgetFinding}
+            isPeriodLocked={isPeriodLocked}
+            lockedPeriodLabel={lockedPeriodLabel}
           />
 
           {/* Rincian Baris Item */}
