@@ -1,5 +1,6 @@
 import {
   GoogleGenAI,
+  ThinkingLevel,
   Type,
   type GenerateContentParameters,
   type Schema,
@@ -15,7 +16,9 @@ import { extractionSchema, PROMPT_VERSION, type Extraction } from "./schemas";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
-const DEFAULT_TRANSIENT_RETRY_DELAY_MS = 600;
+export const DEFAULT_ATTEMPT_TIMEOUT_MS = 10_000;
+const DEFAULT_TRANSIENT_RETRY_DELAY_MS = 200;
+const SLOW_FAILURE_SKIP_RETRY_MS = 5_000;
 
 export const EXTRACTION_RESPONSE_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -136,6 +139,7 @@ export interface ExtractReceiptInput<T = Extraction> {
   primaryModel?: string;
   fallbackModel?: string;
   retryDelayMs?: number;
+  attemptTimeoutMs?: number;
   deepseekFallbackFn?: () => Promise<ExtractionResult<T>>;
 }
 
@@ -192,7 +196,12 @@ function parseJsonResponse(text: string | undefined): unknown {
 
 type AttemptOutcome<T> =
   | { ok: true; data: T }
-  | { ok: false; kind: "api_error" | "validation_error"; error: unknown };
+  | {
+      ok: false;
+      kind: "api_error" | "validation_error";
+      error: unknown;
+      elapsedMs: number;
+    };
 
 async function runExtractionAttempt<T>(params: {
   client: GenAIClientLike;
@@ -200,22 +209,34 @@ async function runExtractionAttempt<T>(params: {
   contents: GenerateContentParameters["contents"];
   responseSchema: SchemaUnion | null;
   validate: (raw: unknown) => T;
+  timeoutMs: number;
 }): Promise<AttemptOutcome<T>> {
+  const startedAt = Date.now();
   let response: GenAIResponseLike;
   try {
+    const isGemini3 = params.model.toLowerCase().startsWith("gemini-3");
     response = await params.client.models.generateContent({
       model: params.model,
       contents: params.contents,
       config: {
         temperature: 0.1,
         responseMimeType: "application/json",
+        abortSignal: AbortSignal.timeout(params.timeoutMs),
+        ...(isGemini3
+          ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
+          : {}),
         ...(params.responseSchema !== null
           ? { responseSchema: params.responseSchema }
           : {}),
       },
     });
   } catch (error) {
-    return { ok: false, kind: "api_error", error };
+    return {
+      ok: false,
+      kind: "api_error",
+      error,
+      elapsedMs: Date.now() - startedAt,
+    };
   }
 
   try {
@@ -223,8 +244,21 @@ async function runExtractionAttempt<T>(params: {
     const data = params.validate(parsed);
     return { ok: true, data };
   } catch (error) {
-    return { ok: false, kind: "validation_error", error };
+    return {
+      ok: false,
+      kind: "validation_error",
+      error,
+      elapsedMs: Date.now() - startedAt,
+    };
   }
+}
+
+function isTimeoutOrAbortError(error: unknown): boolean {
+  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+    return true;
+  }
+  const msg = formatErrorMessage(error).toLowerCase();
+  return msg.includes("timeout") || msg.includes("timed out") || msg.includes("aborted");
 }
 
 function isTransientApiError(error: unknown): boolean {
@@ -251,10 +285,12 @@ async function executeGeminiWithRetryAndDeepSeekFallback<T>(params: {
   promptVersion: string;
   validate: (raw: unknown) => T;
   retryDelayMs?: number;
+  attemptTimeoutMs?: number;
   deepseekFallbackFn?: () => Promise<ExtractionResult<T>>;
   failureMessage: string;
 }): Promise<ExtractionResult<T>> {
   const attempts: ExtractionAttempt[] = [];
+  const timeoutMs = params.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS;
   let lastError: unknown;
 
   const primaryAttempt = await runExtractionAttempt({
@@ -263,6 +299,7 @@ async function executeGeminiWithRetryAndDeepSeekFallback<T>(params: {
     contents: params.contents,
     responseSchema: params.responseSchema,
     validate: params.validate,
+    timeoutMs,
   });
   if (primaryAttempt.ok) {
     return {
@@ -279,9 +316,12 @@ async function executeGeminiWithRetryAndDeepSeekFallback<T>(params: {
     error: formatErrorMessage(primaryAttempt.error),
   });
 
+  // Jika primary timeout/lambat (>5 dtk) karena overload, langsung pindah ke model cadangan agar tidak menahan pengguna
   const shouldRetryPrimary =
     primaryAttempt.kind === "validation_error" ||
-    isTransientApiError(primaryAttempt.error);
+    (isTransientApiError(primaryAttempt.error) &&
+      !isTimeoutOrAbortError(primaryAttempt.error) &&
+      primaryAttempt.elapsedMs < SLOW_FAILURE_SKIP_RETRY_MS);
 
   if (shouldRetryPrimary) {
     if (primaryAttempt.kind === "api_error") {
@@ -293,6 +333,7 @@ async function executeGeminiWithRetryAndDeepSeekFallback<T>(params: {
       contents: params.contents,
       responseSchema: params.responseSchema,
       validate: params.validate,
+      timeoutMs,
     });
     if (retryAttempt.ok) {
       return {
@@ -316,6 +357,7 @@ async function executeGeminiWithRetryAndDeepSeekFallback<T>(params: {
     contents: params.contents,
     responseSchema: params.responseSchema,
     validate: params.validate,
+    timeoutMs,
   });
   if (fallbackAttempt.ok) {
     return {
@@ -410,6 +452,7 @@ export async function extractReceiptWithGemini<T = Extraction>(
     promptVersion,
     validate,
     retryDelayMs: input.retryDelayMs,
+    attemptTimeoutMs: input.attemptTimeoutMs,
     deepseekFallbackFn,
     failureMessage:
       "Ekstraksi bukti gagal setelah mencoba model utama dan model cadangan.",
@@ -424,6 +467,7 @@ export interface ExtractTextExpenseInput {
   primaryModel?: string;
   fallbackModel?: string;
   retryDelayMs?: number;
+  attemptTimeoutMs?: number;
   deepseekFallbackFn?: () => Promise<ExtractionResult<Extraction>>;
 }
 
@@ -467,6 +511,7 @@ export async function extractTextExpenseWithGemini(
     promptVersion,
     validate,
     retryDelayMs: input.retryDelayMs,
+    attemptTimeoutMs: input.attemptTimeoutMs,
     deepseekFallbackFn,
     failureMessage:
       "Ekstraksi catatan teks gagal setelah mencoba model utama dan model cadangan.",

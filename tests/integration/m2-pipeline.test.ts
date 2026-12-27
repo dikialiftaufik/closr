@@ -843,4 +843,51 @@ describe("M2 intake pipeline integration", () => {
     await processIncomingMessage(deps, createTextIncoming(214, "/close"));
     expect(sentReplies[13]?.text).toContain("Status tutup buku");
   });
+
+  it("sends instant processing ack and edits it in-place when adapter supports editText", async () => {
+    const editedReplies: Array<{ chatId: string; messageId: string; text: string }> = [];
+    const adapterWithEdit: ChannelAdapter = {
+      ...adapter,
+      sendText: async (chatId, text, replyTo) => {
+        sentReplies.push({ chatId, text, replyTo });
+        return `ack-${sentReplies.length}`;
+      },
+      editText: async (chatId, messageId, text) => {
+        editedReplies.push({ chatId, messageId, text });
+      },
+    };
+
+    const deps: PipelineDeps = {
+      supabase: db.asSupabaseClient(),
+      adapter: adapterWithEdit,
+      extractFn: async () => ({
+        data: makeExtraction({
+          vendor_name: "Kedai Rizqi Maulana",
+          cost_center_code: "BALI-012",
+        }),
+        model: "gemini-3.5-flash-lite",
+        promptVersion: PROMPT_VERSION,
+      }),
+    };
+
+    const result = await processIncomingMessage(deps, {
+      channel: "telegram",
+      providerMessageId: "tg:9001:301",
+      senderId: "9001",
+      chatId: "9001",
+      type: "image",
+      mediaId: "media-fast-1",
+      mimeType: "image/jpeg",
+      caption: "BALI-012",
+      receivedAt: "2026-12-27T01:35:00.000Z",
+    });
+
+    expect(result.status).toBe("processed");
+    expect(sentReplies).toHaveLength(1);
+    expect(sentReplies[0]?.text).toBe(BOT_MESSAGES.processingReceipt);
+    expect(editedReplies).toHaveLength(1);
+    expect(editedReplies[0]?.messageId).toBe("ack-1");
+    expect(editedReplies[0]?.text).toContain("Tercatat");
+    expect(editedReplies[0]?.text).toContain("Kedai Rizqi Maulana");
+  });
 });

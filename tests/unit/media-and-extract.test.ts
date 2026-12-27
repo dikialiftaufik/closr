@@ -310,4 +310,35 @@ describe("extractReceiptWithGemini", () => {
     expect(result.model).toBe(DEFAULT_DEEPSEEK_MODEL);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("skips primary retry on timeout and immediately uses fallback model with minimal thinking on gemini-3", async () => {
+    const pngBuffer = await createSamplePngBuffer();
+    const expected = createSampleExtraction();
+
+    const timeoutErr = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    const generateContent = vi
+      .fn()
+      .mockRejectedValueOnce(timeoutErr)
+      .mockResolvedValueOnce({ text: JSON.stringify(expected) });
+    const client: GenAIClientLike = {
+      models: { generateContent },
+    };
+
+    const result = await extractReceiptWithGemini({
+      buffer: pngBuffer,
+      mimeType: "image/png",
+      client,
+      primaryModel: "gemini-3.8-flash",
+      fallbackModel: "gemini-3.5-flash-lite",
+      attemptTimeoutMs: 5_000,
+    });
+
+    expect(result.data).toEqual(expected);
+    expect(result.model).toBe("gemini-3.5-flash-lite");
+    expect(generateContent).toHaveBeenCalledTimes(2);
+    expect(generateContent.mock.calls[0]?.[0]?.config?.thinkingConfig).toEqual({
+      thinkingLevel: "MINIMAL",
+    });
+    expect(generateContent.mock.calls[0]?.[0]?.config?.abortSignal).toBeDefined();
+  });
 });

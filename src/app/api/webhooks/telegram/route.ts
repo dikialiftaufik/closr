@@ -26,6 +26,8 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   after(async () => {
     try {
+      // Langsung tampilkan status "sedang mengetik..." (<200ms) selagi pipeline bekerja
+      void adapter.sendChatAction(incoming.chatId, "typing");
       const supabase = createAdminSupabaseClient();
       await processIncomingMessage({ supabase, adapter }, incoming);
     } catch (err) {

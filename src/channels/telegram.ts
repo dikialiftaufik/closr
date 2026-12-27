@@ -269,7 +269,11 @@ export class TelegramChannelAdapter implements ChannelAdapter {
     };
   }
 
-  async sendText(chatId: string, text: string, replyToMessageId?: string): Promise<void> {
+  async sendText(
+    chatId: string,
+    text: string,
+    replyToMessageId?: string,
+  ): Promise<string | undefined> {
     const numericReplyId = replyToMessageId?.startsWith("tg:")
       ? Number(replyToMessageId.split(":").at(-1))
       : undefined;
@@ -292,6 +296,68 @@ export class TelegramChannelAdapter implements ChannelAdapter {
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
       throw new Error(`Telegram sendMessage gagal (${res.status}): ${detail}`);
+    }
+
+    const body = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      result?: { message_id?: number };
+    } | null;
+    const sentId = body?.result?.message_id;
+    return typeof sentId === "number" && Number.isFinite(sentId)
+      ? String(sentId)
+      : undefined;
+  }
+
+  async editText(
+    chatId: string,
+    messageId: string,
+    text: string,
+  ): Promise<void> {
+    const numericMessageId = Number(messageId);
+    if (!Number.isFinite(numericMessageId)) {
+      throw new Error(`Telegram editMessageText message_id tidak valid: ${messageId}`);
+    }
+
+    const res = await this.fetchFn(
+      `https://api.telegram.org/bot${this.botToken}/editMessageText`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId,
+          message_id: numericMessageId,
+          text,
+        }),
+      },
+    );
+
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new Error(
+        `Telegram editMessageText gagal (${res.status}): ${detail}`,
+      );
+    }
+  }
+
+  async sendChatAction(
+    chatId: string,
+    action: "typing" | "upload_photo",
+  ): Promise<void> {
+    try {
+      await this.fetchFn(
+        `https://api.telegram.org/bot${this.botToken}/sendChatAction`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            chat_id: chatId,
+            action,
+          }),
+          signal: AbortSignal.timeout(2_500),
+        },
+      );
+    } catch {
+      // Indikator mengetik bersifat best-effort agar tidak menghambat respons utama.
     }
   }
 }

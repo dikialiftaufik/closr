@@ -28,5 +28,14 @@ export interface ChannelAdapter {
   verifyWebhook(request: Request, rawBody: string): Promise<boolean> | boolean;
   parseIncoming(payload: unknown): IncomingMessage | null;
   downloadMedia(mediaId: string): Promise<DownloadedMedia>;
-  sendText(chatId: string, text: string, replyToMessageId?: string): Promise<void>;
+  sendText(
+    chatId: string,
+    text: string,
+    replyToMessageId?: string,
+  ): Promise<string | void>;
+  editText?(chatId: string, messageId: string, text: string): Promise<void>;
+  sendChatAction?(
+    chatId: string,
+    action: "typing" | "upload_photo",
+  ): Promise<void>;
 }

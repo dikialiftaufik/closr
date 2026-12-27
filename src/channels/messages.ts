@@ -316,6 +316,9 @@ export const BOT_MESSAGES = {
 
   unregisteredSender:
     "Nomor atau akun ini belum terdaftar di sistem perusahaan nih. Coba hubungi admin keuangan biar akunmu segera didaftarkan ya.",
+  processingReceipt: "⏳ Nota diterima, lagi dibaca sebentar ya...",
+  processingVoice: "⏳ Voice note diterima, lagi didengerin sebentar ya...",
+  processingText: "⏳ Catatan diterima, lagi diproses sebentar ya...",
   notAReceipt:
     "Kayaknya ini bukan bukti nota deh. Coba kirim foto nota, PDF kuitansi, atau voice note pengeluaran ya.",
   retakePhoto:

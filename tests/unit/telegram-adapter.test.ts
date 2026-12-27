@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TelegramChannelAdapter } from "@/channels/telegram";
 
 function createAdapter(webhookSecret = "test-webhook-secret") {
@@ -251,6 +251,55 @@ describe("TelegramChannelAdapter", () => {
       });
 
       expect(parsed).toBeNull();
+    });
+  });
+
+  describe("fast response messaging", () => {
+    it("returns sent message_id from sendText, edits in-place via editText, and sends chat action", async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ ok: true, result: { message_id: 987 } }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ ok: true, result: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        ) as unknown as typeof fetch;
+
+      const adapter = new TelegramChannelAdapter({
+        botToken: "111111:secret-a",
+        webhookSecret: "sec",
+        fetchFn: fetchMock,
+      });
+
+      const sentId = await adapter.sendText(
+        "9001",
+        "⏳ Nota diterima, lagi dibaca sebentar ya...",
+        "tg:111111:9001:55",
+      );
+      expect(sentId).toBe("987");
+
+      await adapter.editText("9001", "987", "✅ Tercatat");
+      await adapter.sendChatAction("9001", "typing");
+
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(String((fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[1]?.[0])).toContain(
+        "/editMessageText",
+      );
+      expect(String((fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[2]?.[0])).toContain(
+        "/sendChatAction",
+      );
     });
   });
 });

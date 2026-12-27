@@ -3,6 +3,7 @@ import { extractionSchema, PROMPT_VERSION, type Extraction } from "./schemas";
 
 export const DEFAULT_DEEPSEEK_MODEL = "deepseek-flash";
 export const DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com";
+export const DEFAULT_DEEPSEEK_TIMEOUT_MS = 12_000;
 
 export interface DeepSeekConfig {
   apiKey: string;
@@ -83,6 +84,7 @@ async function callDeepSeekChat(params: {
   config: DeepSeekConfig;
   fetchFn: typeof fetch;
   messages: Array<{ role: "system" | "user"; content: unknown }>;
+  timeoutMs?: number;
 }): Promise<Extraction> {
   const response = await params.fetchFn(`${params.config.baseUrl}/chat/completions`, {
     method: "POST",
@@ -90,10 +92,11 @@ async function callDeepSeekChat(params: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${params.config.apiKey}`,
     },
+    signal: AbortSignal.timeout(params.timeoutMs ?? DEFAULT_DEEPSEEK_TIMEOUT_MS),
     body: JSON.stringify({
       model: params.config.model,
       temperature: 0.1,
-      max_tokens: 1024,
+      max_tokens: 2048,
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: JSON_SCHEMA_INSTRUCTION },
@@ -131,6 +134,7 @@ async function transcribeAudioWithDeepSeek(params: {
     headers: {
       Authorization: `Bearer ${params.config.apiKey}`,
     },
+    signal: AbortSignal.timeout(DEFAULT_DEEPSEEK_TIMEOUT_MS),
     body: form,
   });
 
@@ -166,6 +170,7 @@ async function uploadPdfToDeepSeek(params: {
     headers: {
       Authorization: `Bearer ${params.config.apiKey}`,
     },
+    signal: AbortSignal.timeout(DEFAULT_DEEPSEEK_TIMEOUT_MS),
     body: form,
   });
 

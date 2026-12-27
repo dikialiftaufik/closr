@@ -340,6 +340,39 @@ function parseSlashCommand(text: string): string | null {
   return firstToken.split("@")[0]?.toLowerCase() ?? null;
 }
 
+async function sendProcessingAck(
+  adapter: ChannelAdapter,
+  chatId: string,
+  text: string,
+  replyToMessageId?: string,
+): Promise<string | null> {
+  if (typeof adapter.editText !== "function") return null;
+  try {
+    const sentId = await adapter.sendText(chatId, text, replyToMessageId);
+    return typeof sentId === "string" && sentId.length > 0 ? sentId : null;
+  } catch {
+    return null;
+  }
+}
+
+async function deliverReply(
+  adapter: ChannelAdapter,
+  chatId: string,
+  text: string,
+  replyToMessageId?: string,
+  ackMessageId?: string | null,
+): Promise<void> {
+  if (ackMessageId && typeof adapter.editText === "function") {
+    try {
+      await adapter.editText(chatId, ackMessageId, text);
+      return;
+    } catch {
+      // Fallback kirim pesan baru jika pesan sementara gagal disunting.
+    }
+  }
+  await adapter.sendText(chatId, text, replyToMessageId);
+}
+
 async function finalizeExtractedReceipt(params: {
   deps: PipelineDeps;
   staff: StaffRecord;
@@ -351,6 +384,7 @@ async function finalizeExtractedReceipt(params: {
   captionOrText?: string | null;
   rawTextMeta?: string | null;
   isNonVisualSource: boolean;
+  ackMessageId?: string | null;
 }): Promise<PipelineResult> {
   const {
     deps,
@@ -363,6 +397,7 @@ async function finalizeExtractedReceipt(params: {
     captionOrText,
     rawTextMeta,
     isNonVisualSource,
+    ackMessageId,
   } = params;
 
   const { data: ext, model, promptVersion } = extractionResult;
@@ -403,10 +438,12 @@ async function finalizeExtractedReceipt(params: {
       .eq("org_id", staff.org_id)
       .eq("id", messageId);
 
-    await deps.adapter.sendText(
+    await deliverReply(
+      deps.adapter,
       incoming.chatId,
       BOT_MESSAGES.notAReceipt,
       incoming.providerMessageId,
+      ackMessageId,
     );
     return { status: "processed", receiptId };
   }
@@ -456,12 +493,14 @@ async function finalizeExtractedReceipt(params: {
       .eq("org_id", staff.org_id)
       .eq("id", messageId);
 
-    await deps.adapter.sendText(
+    await deliverReply(
+      deps.adapter,
       incoming.chatId,
       isNonVisualSource
         ? BOT_MESSAGES.unreadableAudioOrText
         : BOT_MESSAGES.retakePhoto,
       incoming.providerMessageId,
+      ackMessageId,
     );
     return { status: "processed", receiptId };
   }
@@ -600,10 +639,12 @@ async function finalizeExtractedReceipt(params: {
     .eq("org_id", staff.org_id)
     .eq("id", messageId);
 
-  await deps.adapter.sendText(
+  await deliverReply(
+    deps.adapter,
     incoming.chatId,
     replyText,
     incoming.providerMessageId,
+    ackMessageId,
   );
 
   return { status: "processed", receiptId };
@@ -616,6 +657,13 @@ async function processTextExpense(
   messageId: string,
   expenseText: string,
 ): Promise<PipelineResult> {
+  const ackPromise = sendProcessingAck(
+    deps.adapter,
+    incoming.chatId,
+    BOT_MESSAGES.processingText,
+    incoming.providerMessageId,
+  );
+
   const { data: created, error: createError } = await deps.supabase
     .from("receipts")
     .insert({
@@ -650,6 +698,7 @@ async function processTextExpense(
       prompt: buildTextExpensePromptV1(expenseText),
     });
   } catch (err) {
+    const ackMessageId = await ackPromise;
     const failedStatus = transitionReceiptStatus(currentStatus, "mark_failed");
     await deps.supabase
       .from("receipts")
@@ -671,14 +720,17 @@ async function processTextExpense(
           : "Ekstraksi catatan teks gagal",
     });
 
-    await deps.adapter.sendText(
+    await deliverReply(
+      deps.adapter,
       incoming.chatId,
       BOT_MESSAGES.failedProcessing,
       incoming.providerMessageId,
+      ackMessageId,
     );
     return { status: "failed", receiptId };
   }
 
+  const ackMessageId = await ackPromise;
   return finalizeExtractedReceipt({
     deps,
     staff,
@@ -690,6 +742,7 @@ async function processTextExpense(
     captionOrText: expenseText,
     rawTextMeta: expenseText,
     isNonVisualSource: true,
+    ackMessageId,
   });
 }
 
@@ -1392,7 +1445,16 @@ export async function processIncomingMessage(
   }
 
   const isAudio = incoming.type === "audio";
-  const media = await deps.adapter.downloadMedia(incoming.mediaId);
+  // Kirim balasan instan (<1 detik) paralel dengan unduh media; nanti disunting in-place dengan hasil akhir
+  const [ackMessageId, media] = await Promise.all([
+    sendProcessingAck(
+      deps.adapter,
+      incoming.chatId,
+      isAudio ? BOT_MESSAGES.processingVoice : BOT_MESSAGES.processingReceipt,
+      incoming.providerMessageId,
+    ),
+    deps.adapter.downloadMedia(incoming.mediaId),
+  ]);
   const normalizedMime = normalizeMediaMimeType(
     media.mimeType && media.mimeType !== "application/octet-stream"
       ? media.mimeType
@@ -1404,10 +1466,12 @@ export async function processIncomingMessage(
         allowPdf: true,
       });
   if (!validation.ok) {
-    await deps.adapter.sendText(
+    await deliverReply(
+      deps.adapter,
       incoming.chatId,
       BOT_MESSAGES.unsupportedFile,
       incoming.providerMessageId,
+      ackMessageId,
     );
     return { status: "processed" };
   }
@@ -1475,37 +1539,48 @@ export async function processIncomingMessage(
       : await compressReceiptImage(media.buffer);
   const extractionMimeType: "image/jpeg" | "application/pdf" | "audio/ogg" =
     isAudio ? "audio/ogg" : isPdf ? "application/pdf" : "image/jpeg";
-  const imagePhash =
-    isPdf || isAudio ? null : await computeImagePhash(extractionBuffer);
-  const filePath = await uploadReceiptFile(
-    deps.supabase,
-    staff.org_id,
-    receiptId,
-    extractionBuffer,
-    extractionMimeType,
-  );
-
-  await deps.supabase
-    .from("receipts")
-    .update({
-      file_path: filePath,
-      file_sha256: fileSha256,
-      image_phash: imagePhash,
-    })
-    .eq("org_id", staff.org_id)
-    .eq("id", receiptId);
 
   const runExtract = deps.extractFn ?? extractReceiptWithGemini;
+
+  // Jalankan phash + unggah storage + ekstraksi AI secara paralel agar hemat waktu 1-2 detik
+  const storageAndHashPromise = Promise.all([
+    isPdf || isAudio ? Promise.resolve(null) : computeImagePhash(extractionBuffer),
+    uploadReceiptFile(
+      deps.supabase,
+      staff.org_id,
+      receiptId,
+      extractionBuffer,
+      extractionMimeType,
+    ),
+  ]).then(async ([imagePhash, filePath]) => {
+    await deps.supabase
+      .from("receipts")
+      .update({
+        file_path: filePath,
+        file_sha256: fileSha256,
+        image_phash: imagePhash,
+      })
+      .eq("org_id", staff.org_id)
+      .eq("id", receiptId);
+  });
+
   let extractionResult: ExtractionResult<Extraction>;
 
   try {
-    extractionResult = await runExtract({
-      buffer: extractionBuffer,
-      mimeType: extractionMimeType,
-      caption: incoming.caption,
-      prompt: buildExtractionPromptV1(incoming.caption),
-    });
+    const [, extracted] = await Promise.all([
+      storageAndHashPromise,
+      runExtract({
+        buffer: extractionBuffer,
+        mimeType: extractionMimeType,
+        caption: incoming.caption,
+        prompt: buildExtractionPromptV1(incoming.caption),
+      }),
+    ]);
+    extractionResult = extracted;
   } catch (err) {
+    // Pastikan unggah file tetap selesai tersimpan agar tim keuangan tetap bisa melihat foto nota
+    await storageAndHashPromise.catch(() => undefined);
+
     const failedStatus = transitionReceiptStatus(currentStatus, "mark_failed");
     await deps.supabase
       .from("receipts")
@@ -1527,10 +1602,12 @@ export async function processIncomingMessage(
           : "Ekstraksi AI gagal",
     });
 
-    await deps.adapter.sendText(
+    await deliverReply(
+      deps.adapter,
       incoming.chatId,
       BOT_MESSAGES.failedProcessing,
       incoming.providerMessageId,
+      ackMessageId,
     );
     return { status: "failed", receiptId };
   }
@@ -1545,5 +1622,6 @@ export async function processIncomingMessage(
     extractionResult,
     captionOrText: incoming.caption,
     isNonVisualSource: isAudio,
+    ackMessageId,
   });
 }
