@@ -667,7 +667,7 @@ async function processTextExpense(
       after: { status: failedStatus },
       reason:
         err instanceof ExtractionFailedError
-          ? err.message
+          ? `${err.message} (${err.attempts.map((a) => `${a.phase}:${a.model}:${a.error.slice(0, 120)}`).join(" | ")})`
           : "Ekstraksi catatan teks gagal",
     });
 
@@ -1523,7 +1523,7 @@ export async function processIncomingMessage(
       after: { status: failedStatus },
       reason:
         err instanceof ExtractionFailedError
-          ? err.message
+          ? `${err.message} (${err.attempts.map((a) => `${a.phase}:${a.model}:${a.error.slice(0, 120)}`).join(" | ")})`
           : "Ekstraksi AI gagal",
     });
 

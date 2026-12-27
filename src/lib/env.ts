@@ -65,6 +65,17 @@ export function getGeminiEnv() {
   });
 }
 
+export function getDeepSeekEnv() {
+  const apiKey = cleanEnvValue(process.env.DEEPSEEK_API_KEY);
+  if (!apiKey) return null;
+  return {
+    DEEPSEEK_API_KEY: apiKey,
+    DEEPSEEK_MODEL: cleanEnvValue(process.env.DEEPSEEK_MODEL) || "deepseek-flash",
+    DEEPSEEK_BASE_URL:
+      cleanEnvValue(process.env.DEEPSEEK_BASE_URL) || "https://api.deepseek.com",
+  };
+}
+
 export function getMessagingChannel(): "whatsapp" | "telegram" {
   const raw = cleanEnvValue(process.env.MESSAGING_CHANNEL)?.toLowerCase();
   return raw === "whatsapp" ? "whatsapp" : "telegram";

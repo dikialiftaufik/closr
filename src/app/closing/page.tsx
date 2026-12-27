@@ -93,7 +93,7 @@ export default async function ClosingPage({
       .from("receipts")
       .select("id", { count: "exact", head: true })
       .eq("org_id", auth.organization.id)
-      .eq("status", "needs_review"),
+      .in("status", ["needs_review", "failed"]),
   ]);
 
   const rawReceipts = (receiptsRes.data ?? []) as unknown as ReceiptClosingJoin[];

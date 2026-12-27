@@ -157,7 +157,7 @@ export default async function ReceiptDetailPage({
       .from("receipts")
       .select("id", { count: "exact", head: true })
       .eq("org_id", auth.organization.id)
-      .eq("status", "needs_review"),
+      .in("status", ["needs_review", "failed"]),
   ]);
 
   const findings = (findingsRes.data ?? []) as FindingRow[];
@@ -272,10 +272,14 @@ export default async function ReceiptDetailPage({
         </div>
       </div>
 
-      <div className="grid gap-6 pb-20 lg:grid-cols-12 lg:pb-0">
-        {/* Kiri: Foto Nota (5 kolom, sticky di desktop) */}
-        <div className="flex flex-col gap-5 lg:col-span-5">
-          <Card className="overflow-hidden lg:sticky lg:top-20">
+      <div className="grid items-start gap-6 pb-20 lg:grid-cols-12 lg:pb-0">
+        {/* Kiri: Foto Nota (5 kolom; sticky hanya saat tidak ada nota pembanding agar tidak saling timpa) */}
+        <div
+          className={`flex min-w-0 flex-col gap-5 lg:col-span-5 ${
+            duplicateReceipt ? "" : "lg:sticky lg:top-20"
+          }`}
+        >
+          <Card className="overflow-hidden">
             <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3">
               <span className="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
                 {isAudioFile ? (
@@ -312,6 +316,9 @@ export default async function ReceiptDetailPage({
                     receipt.file_path?.toLowerCase().endsWith(".pdf") ?? false
                   }
                   isAudio={isAudioFile}
+                  maxHeightClass={
+                    duplicateReceipt ? "max-h-[420px]" : "max-h-[540px]"
+                  }
                 />
               ) : isTextSource ? (
                 <div className="flex w-full flex-col gap-2 rounded-lg border border-warning/30 bg-warning-bg/70 p-4 text-left">

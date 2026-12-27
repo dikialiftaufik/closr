@@ -69,7 +69,7 @@ export default async function ReconciliationPage() {
         .from("receipts")
         .select("id", { count: "exact", head: true })
         .eq("org_id", auth.organization.id)
-        .eq("status", "needs_review"),
+        .in("status", ["needs_review", "failed"]),
     ]);
 
   const bankTransactions = (txnsRes.data ?? []) as BankTransactionRow[];

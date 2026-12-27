@@ -86,7 +86,9 @@ export default async function HomePage() {
   const allReceipts = (allReceiptsRes.data ?? []) as unknown as ReceiptRowView[];
   const recentReceipts = allReceipts.slice(0, 10);
 
-  const reviewQueue = allReceipts.filter((r) => r.status === "needs_review");
+  const reviewQueue = allReceipts.filter(
+    (r) => r.status === "needs_review" || r.status === "failed",
+  );
   const redQueueCount = reviewQueue.filter((r) => r.flag === "red").length;
   const yellowQueueCount = reviewQueue.filter((r) => r.flag === "yellow").length;
   const hangingReceipts = allReceipts.filter(

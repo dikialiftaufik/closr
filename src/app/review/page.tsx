@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { escalateStaleClarifications } from "@/db/audit-service";
 import { requireMember } from "@/db/auth";
 import { createServerSupabaseClient } from "@/db/supabase-server";
-import type { ReceiptFlag } from "@/db/types";
+import type { ReceiptFlag, ReceiptStatus } from "@/db/types";
 import { formatDateId, formatDateTimeId, formatRupiah } from "@/lib/format";
 
 interface ReviewQueueRow {
@@ -18,6 +18,7 @@ interface ReviewQueueRow {
   doc_date: string | null;
   total_amount: number | null;
   category: string | null;
+  status: ReceiptStatus;
   flag: ReceiptFlag;
   created_at: string;
   cost_centers: { code: string; name: string } | null;
@@ -46,10 +47,10 @@ export default async function ReviewQueuePage() {
   const { data } = await supabase
     .from("receipts")
     .select(
-      "id, doc_date, total_amount, category, flag, created_at, cost_centers(code, name), vendors(name), staff(name), audit_findings(id, rule_id, severity, message)",
+      "id, doc_date, total_amount, category, status, flag, created_at, cost_centers(code, name), vendors(name), staff(name), audit_findings(id, rule_id, severity, message)",
     )
     .eq("org_id", auth.organization.id)
-    .eq("status", "needs_review")
+    .in("status", ["needs_review", "failed"])
     .order("created_at", { ascending: true });
 
   const items = ((data ?? []) as unknown as ReviewQueueRow[]).sort((a, b) => {
@@ -60,6 +61,7 @@ export default async function ReviewQueuePage() {
 
   const redCount = items.filter((i) => i.flag === "red").length;
   const yellowCount = items.filter((i) => i.flag === "yellow").length;
+  const failedCount = items.filter((i) => i.status === "failed").length;
 
   return (
     <DashboardShell
@@ -84,6 +86,14 @@ export default async function ReviewQueuePage() {
             >
               Perlu Cek: {yellowCount}
             </Badge>
+            {failedCount > 0 && (
+              <Badge
+                variant="outline"
+                className="rounded-lg border-danger/25 bg-danger-bg px-3 py-1 text-xs font-medium tabular-nums text-danger"
+              >
+                Gagal Ekstraksi: {failedCount}
+              </Badge>
+            )}
           </div>
         }
       />
@@ -117,9 +127,17 @@ export default async function ReviewQueuePage() {
               >
                 <CardContent className="flex flex-col gap-4 p-5">
                   <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="flex flex-col gap-2">
+                    <div className="flex min-w-0 flex-1 flex-col gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <FlagBadge flag={item.flag} />
+                        {item.status === "failed" && (
+                          <Badge
+                            variant="outline"
+                            className="rounded-full border-danger/30 bg-danger-bg text-[11px] font-medium text-danger"
+                          >
+                            Gagal Ekstraksi AI
+                          </Badge>
+                        )}
                         {hasOverBudget && (
                           <Badge
                             variant="outline"
@@ -172,6 +190,15 @@ export default async function ReviewQueuePage() {
                       </Button>
                     </div>
                   </div>
+
+                  {item.status === "failed" &&
+                    actionableFindings.length === 0 && (
+                      <div className="border-t border-border pt-3 text-xs text-muted-foreground">
+                        Ekstraksi AI belum berhasil membaca nota ini. Buka
+                        detail nota untuk melihat foto asli dan melengkapi data
+                        secara manual.
+                      </div>
+                    )}
 
                   {actionableFindings.length > 0 && (
                     <ul

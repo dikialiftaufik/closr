@@ -82,7 +82,7 @@ export default async function BudgetsPage() {
   const coaRows = (coaRes.data ?? []) as Array<{ category: string }>;
 
   const pendingReviewCount = receiptRows.filter(
-    (r) => r.status === "needs_review",
+    (r) => r.status === "needs_review" || r.status === "failed",
   ).length;
 
   const receiptsForCalc: ReceiptForBudgetCalc[] = receiptRows.map((r) => ({

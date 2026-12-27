@@ -22,17 +22,22 @@ export function ReceiptImageViewer({
 
   useEffect(() => {
     if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") setIsOpen(false);
     }
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [isOpen]);
 
   if (isAudio) {
     return (
-      <div className="w-full space-y-3 rounded-lg border border-slate-200 bg-white p-4">
-        <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
+      <div className="w-full space-y-3 rounded-lg border border-border bg-card p-4">
+        <div className="flex items-center gap-2 text-xs font-medium text-foreground">
           <Mic className="h-4 w-4 text-primary" aria-hidden="true" />
           <span>Rekaman Pesan Suara (Voice Note)</span>
         </div>
@@ -60,10 +65,10 @@ export function ReceiptImageViewer({
         <iframe
           src={src}
           title={alt}
-          className="h-[460px] w-full rounded-lg border border-slate-200 bg-white"
+          className="h-[460px] w-full rounded-lg border border-border bg-card"
         />
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 text-slate-600">
+          <span className="inline-flex items-center gap-1.5 text-muted-foreground">
             <FileText className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             Dokumen PDF
           </span>
@@ -83,20 +88,20 @@ export function ReceiptImageViewer({
 
   return (
     <>
-      <div className="group relative flex flex-col items-center">
+      <div className="group relative flex w-full flex-col items-center">
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="relative cursor-zoom-in overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="relative max-w-full cursor-zoom-in overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           aria-label={`Perbesar ${alt}`}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={src}
             alt={alt}
-            className={`${maxHeightClass} w-auto rounded-lg object-contain shadow-sm transition-transform duration-200 group-hover:scale-[1.01]`}
+            className={`${maxHeightClass} w-auto max-w-full rounded-lg object-contain shadow-xs transition-opacity duration-150 group-hover:opacity-95`}
           />
-          <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-md bg-slate-900/75 px-2.5 py-1 text-[11px] font-medium text-white shadow-sm backdrop-blur-xs">
+          <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-md bg-foreground/80 px-2.5 py-1 text-[11px] font-medium text-background shadow-sm backdrop-blur-xs">
             <Maximize2 className="h-3 w-3" aria-hidden="true" />
             Perbesar
           </span>
@@ -109,7 +114,7 @@ export function ReceiptImageViewer({
           aria-modal="true"
           aria-label={alt}
           onClick={() => setIsOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/85 p-4 backdrop-blur-xs"
         >
           <button
             type="button"

@@ -154,7 +154,7 @@ export default async function ReceiptsPage({
       .from("receipts")
       .select("id", { count: "exact", head: true })
       .eq("org_id", auth.organization.id)
-      .eq("status", "needs_review"),
+      .in("status", ["needs_review", "failed"]),
   ]);
 
   const allMatchingRows = (receiptsRes.data ?? []) as unknown as ReceiptListRow[];

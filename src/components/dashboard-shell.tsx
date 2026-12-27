@@ -2,7 +2,9 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import type { AuthenticatedContext } from "@/db/auth";
 import { AppSidebar } from "./layout/app-sidebar";
 import type { NavKey } from "./layout/nav-config";
+import { NavigationProgress } from "./layout/navigation-progress";
 import { SiteHeader, type BreadcrumbTrailItem } from "./layout/site-header";
+import { RealtimeReceiptsListener } from "./realtime-receipts-listener";
 
 interface DashboardShellProps {
   auth: AuthenticatedContext;
@@ -21,6 +23,8 @@ export function DashboardShell({
 }: DashboardShellProps) {
   return (
     <SidebarProvider>
+      <NavigationProgress />
+      <RealtimeReceiptsListener orgId={auth.organization.id} />
       <AppSidebar
         organizationName={auth.organization.name}
         userFullName={auth.member.full_name}

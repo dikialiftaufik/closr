@@ -43,9 +43,9 @@ export function StatCard({
   const inner = (
     <div
       className={cn(
-        "group relative flex h-full flex-col justify-between gap-3 rounded-xl border border-border bg-card p-5 transition-all duration-200",
+        "group relative flex h-full flex-col justify-between gap-3 rounded-xl border border-border bg-card p-5 transition-colors duration-150",
         href &&
-          "hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring",
+          "hover:border-primary/40 hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
     >

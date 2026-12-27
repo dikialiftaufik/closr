@@ -1,6 +1,10 @@
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_DEEPSEEK_MODEL,
+  extractReceiptWithDeepSeek,
+} from "@/ai/deepseek";
+import {
   DEFAULT_GEMINI_FALLBACK_MODEL,
   DEFAULT_GEMINI_MODEL,
   ExtractionFailedError,
@@ -192,7 +196,77 @@ describe("extractReceiptWithGemini", () => {
   });
 
   it("throws ExtractionFailedError with attempts when both primary and fallback fail (T-14)", async () => {
+    vi.stubEnv("DEEPSEEK_API_KEY", "");
+    try {
+      const pngBuffer = await createSamplePngBuffer();
+
+      const generateContent = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("429 quota exceeded"))
+        .mockRejectedValueOnce(new Error("503 service unavailable"));
+      const client: GenAIClientLike = {
+        models: { generateContent },
+      };
+
+      let caught: unknown;
+      try {
+        await extractReceiptWithGemini({
+          buffer: pngBuffer,
+          mimeType: "image/png",
+          client,
+          primaryModel: "gemini-primary-test",
+          fallbackModel: "gemini-fallback-test",
+        });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(ExtractionFailedError);
+      if (caught instanceof ExtractionFailedError) {
+        expect(caught.attempts).toHaveLength(2);
+        expect(caught.attempts[0]).toMatchObject({
+          model: "gemini-primary-test",
+          phase: "primary",
+        });
+        expect(caught.attempts[1]).toMatchObject({
+          model: "gemini-fallback-test",
+          phase: "fallback",
+        });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("retries primary model once on transient 503 error and succeeds", async () => {
     const pngBuffer = await createSamplePngBuffer();
+    const expected = createSampleExtraction();
+
+    const generateContent = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("503 UNAVAILABLE: high demand"))
+      .mockResolvedValueOnce({ text: JSON.stringify(expected) });
+    const client: GenAIClientLike = {
+      models: { generateContent },
+    };
+
+    const result = await extractReceiptWithGemini({
+      buffer: pngBuffer,
+      mimeType: "image/png",
+      client,
+      primaryModel: "gemini-primary-test",
+      fallbackModel: "gemini-fallback-test",
+      retryDelayMs: 0,
+    });
+
+    expect(result.data).toEqual(expected);
+    expect(result.model).toBe("gemini-primary-test");
+    expect(generateContent).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses DeepSeek fallback when both Gemini primary and fallback fail", async () => {
+    const pngBuffer = await createSamplePngBuffer();
+    const expected = createSampleExtraction();
 
     const generateContent = vi
       .fn()
@@ -202,30 +276,38 @@ describe("extractReceiptWithGemini", () => {
       models: { generateContent },
     };
 
-    let caught: unknown;
-    try {
-      await extractReceiptWithGemini({
-        buffer: pngBuffer,
-        mimeType: "image/png",
-        client,
-        primaryModel: "gemini-primary-test",
-        fallbackModel: "gemini-fallback-test",
-      });
-    } catch (err) {
-      caught = err;
-    }
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(expected) } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    ) as unknown as typeof fetch;
 
-    expect(caught).toBeInstanceOf(ExtractionFailedError);
-    if (caught instanceof ExtractionFailedError) {
-      expect(caught.attempts).toHaveLength(2);
-      expect(caught.attempts[0]).toMatchObject({
-        model: "gemini-primary-test",
-        phase: "primary",
-      });
-      expect(caught.attempts[1]).toMatchObject({
-        model: "gemini-fallback-test",
-        phase: "fallback",
-      });
-    }
+    const result = await extractReceiptWithGemini({
+      buffer: pngBuffer,
+      mimeType: "image/png",
+      client,
+      primaryModel: "gemini-primary-test",
+      fallbackModel: "gemini-fallback-test",
+      retryDelayMs: 0,
+      deepseekFallbackFn: () =>
+        extractReceiptWithDeepSeek({
+          buffer: pngBuffer,
+          mimeType: "image/png",
+          prompt: "Ekstrak nota",
+          config: {
+            apiKey: "test-key",
+            model: DEFAULT_DEEPSEEK_MODEL,
+            baseUrl: "https://api.deepseek.com",
+          },
+          fetchFn: fetchMock,
+        }),
+    });
+
+    expect(result.data).toEqual(expected);
+    expect(result.model).toBe(DEFAULT_DEEPSEEK_MODEL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

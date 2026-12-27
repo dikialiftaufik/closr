@@ -24,7 +24,7 @@ export default async function ReportsPage() {
       .from("receipts")
       .select("id", { count: "exact", head: true })
       .eq("org_id", auth.organization.id)
-      .eq("status", "needs_review"),
+      .in("status", ["needs_review", "failed"]),
   ]);
 
   const initialDataset = buildReportDataset({

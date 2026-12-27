@@ -5,11 +5,17 @@ import {
   type Schema,
   type SchemaUnion,
 } from "@google/genai";
+import {
+  extractReceiptWithDeepSeek,
+  extractTextExpenseWithDeepSeek,
+  resolveDeepSeekConfig,
+} from "./deepseek";
 import { buildExtractionPromptV1, buildTextExpensePromptV1 } from "./prompts";
 import { extractionSchema, PROMPT_VERSION, type Extraction } from "./schemas";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_TRANSIENT_RETRY_DELAY_MS = 600;
 
 export const EXTRACTION_RESPONSE_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -99,7 +105,7 @@ export interface GenAIClientLike {
 
 export interface ExtractionAttempt {
   model: string;
-  phase: "primary" | "primary_retry" | "fallback";
+  phase: "primary" | "primary_retry" | "fallback" | "deepseek_fallback";
   error: string;
 }
 
@@ -129,6 +135,8 @@ export interface ExtractReceiptInput<T = Extraction> {
   client?: GenAIClientLike;
   primaryModel?: string;
   fallbackModel?: string;
+  retryDelayMs?: number;
+  deepseekFallbackFn?: () => Promise<ExtractionResult<T>>;
 }
 
 export interface ExtractionResult<T> {
@@ -219,6 +227,131 @@ async function runExtractionAttempt<T>(params: {
   }
 }
 
+function isTransientApiError(error: unknown): boolean {
+  const msg = formatErrorMessage(error).toLowerCase();
+  return (
+    msg.includes("503") ||
+    msg.includes("unavailable") ||
+    msg.includes("high demand") ||
+    msg.includes("timeout")
+  );
+}
+
+function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function executeGeminiWithRetryAndDeepSeekFallback<T>(params: {
+  client: GenAIClientLike;
+  primaryModel: string;
+  fallbackModel: string;
+  contents: GenerateContentParameters["contents"];
+  responseSchema: SchemaUnion | null;
+  promptVersion: string;
+  validate: (raw: unknown) => T;
+  retryDelayMs?: number;
+  deepseekFallbackFn?: () => Promise<ExtractionResult<T>>;
+  failureMessage: string;
+}): Promise<ExtractionResult<T>> {
+  const attempts: ExtractionAttempt[] = [];
+  let lastError: unknown;
+
+  const primaryAttempt = await runExtractionAttempt({
+    client: params.client,
+    model: params.primaryModel,
+    contents: params.contents,
+    responseSchema: params.responseSchema,
+    validate: params.validate,
+  });
+  if (primaryAttempt.ok) {
+    return {
+      data: primaryAttempt.data,
+      model: params.primaryModel,
+      promptVersion: params.promptVersion,
+    };
+  }
+
+  lastError = primaryAttempt.error;
+  attempts.push({
+    model: params.primaryModel,
+    phase: "primary",
+    error: formatErrorMessage(primaryAttempt.error),
+  });
+
+  const shouldRetryPrimary =
+    primaryAttempt.kind === "validation_error" ||
+    isTransientApiError(primaryAttempt.error);
+
+  if (shouldRetryPrimary) {
+    if (primaryAttempt.kind === "api_error") {
+      await sleep(params.retryDelayMs ?? DEFAULT_TRANSIENT_RETRY_DELAY_MS);
+    }
+    const retryAttempt = await runExtractionAttempt({
+      client: params.client,
+      model: params.primaryModel,
+      contents: params.contents,
+      responseSchema: params.responseSchema,
+      validate: params.validate,
+    });
+    if (retryAttempt.ok) {
+      return {
+        data: retryAttempt.data,
+        model: params.primaryModel,
+        promptVersion: params.promptVersion,
+      };
+    }
+
+    lastError = retryAttempt.error;
+    attempts.push({
+      model: params.primaryModel,
+      phase: "primary_retry",
+      error: formatErrorMessage(retryAttempt.error),
+    });
+  }
+
+  const fallbackAttempt = await runExtractionAttempt({
+    client: params.client,
+    model: params.fallbackModel,
+    contents: params.contents,
+    responseSchema: params.responseSchema,
+    validate: params.validate,
+  });
+  if (fallbackAttempt.ok) {
+    return {
+      data: fallbackAttempt.data,
+      model: params.fallbackModel,
+      promptVersion: params.promptVersion,
+    };
+  }
+
+  lastError = fallbackAttempt.error;
+  attempts.push({
+    model: params.fallbackModel,
+    phase: "fallback",
+    error: formatErrorMessage(fallbackAttempt.error),
+  });
+
+  if (params.deepseekFallbackFn) {
+    try {
+      return await params.deepseekFallbackFn();
+    } catch (dsError) {
+      lastError = dsError;
+      const dsConfig = resolveDeepSeekConfig();
+      attempts.push({
+        model: dsConfig?.model ?? "deepseek-flash",
+        phase: "deepseek_fallback",
+        error: formatErrorMessage(dsError),
+      });
+    }
+  }
+
+  throw new ExtractionFailedError(params.failureMessage, {
+    attempts,
+    lastError,
+  });
+}
+
 export function extractReceiptWithGemini(
   input: ExtractReceiptInput<Extraction> & { validate?: undefined },
 ): Promise<ExtractionResult<Extraction>>;
@@ -253,69 +386,34 @@ export async function extractReceiptWithGemini<T = Extraction>(
     prompt,
   ];
 
-  const attempts: ExtractionAttempt[] = [];
-  let lastError: unknown;
+  const deepseekConfig = resolveDeepSeekConfig();
+  const deepseekFallbackFn =
+    input.deepseekFallbackFn ??
+    (deepseekConfig && !input.validate
+      ? async () =>
+          (await extractReceiptWithDeepSeek({
+            buffer: input.buffer,
+            mimeType: input.mimeType,
+            prompt,
+            promptVersion,
+            caption: input.caption,
+            config: deepseekConfig,
+          })) as unknown as ExtractionResult<T>
+      : undefined);
 
-  const primaryAttempt = await runExtractionAttempt({
+  return executeGeminiWithRetryAndDeepSeekFallback({
     client,
-    model: primaryModel,
+    primaryModel,
+    fallbackModel,
     contents,
     responseSchema,
+    promptVersion,
     validate,
+    retryDelayMs: input.retryDelayMs,
+    deepseekFallbackFn,
+    failureMessage:
+      "Ekstraksi bukti gagal setelah mencoba model utama dan model cadangan.",
   });
-  if (primaryAttempt.ok) {
-    return { data: primaryAttempt.data, model: primaryModel, promptVersion };
-  }
-
-  lastError = primaryAttempt.error;
-  attempts.push({
-    model: primaryModel,
-    phase: "primary",
-    error: formatErrorMessage(primaryAttempt.error),
-  });
-
-  if (primaryAttempt.kind === "validation_error") {
-    const retryAttempt = await runExtractionAttempt({
-      client,
-      model: primaryModel,
-      contents,
-      responseSchema,
-      validate,
-    });
-    if (retryAttempt.ok) {
-      return { data: retryAttempt.data, model: primaryModel, promptVersion };
-    }
-
-    lastError = retryAttempt.error;
-    attempts.push({
-      model: primaryModel,
-      phase: "primary_retry",
-      error: formatErrorMessage(retryAttempt.error),
-    });
-  }
-
-  const fallbackAttempt = await runExtractionAttempt({
-    client,
-    model: fallbackModel,
-    contents,
-    responseSchema,
-    validate,
-  });
-  if (fallbackAttempt.ok) {
-    return { data: fallbackAttempt.data, model: fallbackModel, promptVersion };
-  }
-
-  lastError = fallbackAttempt.error;
-  attempts.push({
-    model: fallbackModel,
-    phase: "fallback",
-    error: formatErrorMessage(fallbackAttempt.error),
-  });
-
-  throw new ExtractionFailedError(
-    "Ekstraksi bukti gagal setelah mencoba model utama dan model cadangan.",
-    { attempts, lastError },
-  );
 }
 
 export interface ExtractTextExpenseInput {
@@ -325,6 +423,8 @@ export interface ExtractTextExpenseInput {
   client?: GenAIClientLike;
   primaryModel?: string;
   fallbackModel?: string;
+  retryDelayMs?: number;
+  deepseekFallbackFn?: () => Promise<ExtractionResult<Extraction>>;
 }
 
 /**
@@ -345,68 +445,30 @@ export async function extractTextExpenseWithGemini(
   const promptVersion = input.promptVersion ?? PROMPT_VERSION;
   const validate = (raw: unknown) => extractionSchema.parse(raw);
 
-  const contents: GenerateContentParameters["contents"] = [prompt];
-  const attempts: ExtractionAttempt[] = [];
-  let lastError: unknown;
+  const deepseekConfig = resolveDeepSeekConfig();
+  const deepseekFallbackFn =
+    input.deepseekFallbackFn ??
+    (deepseekConfig
+      ? () =>
+          extractTextExpenseWithDeepSeek({
+            text: trimmed,
+            prompt,
+            promptVersion,
+            config: deepseekConfig,
+          })
+      : undefined);
 
-  const primaryAttempt = await runExtractionAttempt({
+  return executeGeminiWithRetryAndDeepSeekFallback({
     client,
-    model: primaryModel,
-    contents,
+    primaryModel,
+    fallbackModel,
+    contents: [prompt],
     responseSchema: EXTRACTION_RESPONSE_SCHEMA,
+    promptVersion,
     validate,
+    retryDelayMs: input.retryDelayMs,
+    deepseekFallbackFn,
+    failureMessage:
+      "Ekstraksi catatan teks gagal setelah mencoba model utama dan model cadangan.",
   });
-  if (primaryAttempt.ok) {
-    return { data: primaryAttempt.data, model: primaryModel, promptVersion };
-  }
-
-  lastError = primaryAttempt.error;
-  attempts.push({
-    model: primaryModel,
-    phase: "primary",
-    error: formatErrorMessage(primaryAttempt.error),
-  });
-
-  if (primaryAttempt.kind === "validation_error") {
-    const retryAttempt = await runExtractionAttempt({
-      client,
-      model: primaryModel,
-      contents,
-      responseSchema: EXTRACTION_RESPONSE_SCHEMA,
-      validate,
-    });
-    if (retryAttempt.ok) {
-      return { data: retryAttempt.data, model: primaryModel, promptVersion };
-    }
-
-    lastError = retryAttempt.error;
-    attempts.push({
-      model: primaryModel,
-      phase: "primary_retry",
-      error: formatErrorMessage(retryAttempt.error),
-    });
-  }
-
-  const fallbackAttempt = await runExtractionAttempt({
-    client,
-    model: fallbackModel,
-    contents,
-    responseSchema: EXTRACTION_RESPONSE_SCHEMA,
-    validate,
-  });
-  if (fallbackAttempt.ok) {
-    return { data: fallbackAttempt.data, model: fallbackModel, promptVersion };
-  }
-
-  lastError = fallbackAttempt.error;
-  attempts.push({
-    model: fallbackModel,
-    phase: "fallback",
-    error: formatErrorMessage(fallbackAttempt.error),
-  });
-
-  throw new ExtractionFailedError(
-    "Ekstraksi catatan teks gagal setelah mencoba model utama dan model cadangan.",
-    { attempts, lastError },
-  );
 }
