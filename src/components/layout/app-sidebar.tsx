@@ -124,13 +124,17 @@ export function AppSidebar({
                 <SidebarMenu>
                   {group.items.map(({ key, href, label, Icon }) => {
                     const isActive = activeNav === key;
+                    const hasReviewBadge =
+                      key === "review" &&
+                      typeof pendingReviewCount === "number" &&
+                      pendingReviewCount > 0;
                     return (
                       <SidebarMenuItem key={key}>
                         <SidebarMenuButton
                           asChild
                           isActive={isActive}
                           tooltip={label}
-                          className="h-9 rounded-lg font-medium transition-colors data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground"
+                          className={`h-9 rounded-lg font-medium transition-colors data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground ${hasReviewBadge ? "pr-9" : ""}`}
                         >
                           <Link
                             href={href}
@@ -139,15 +143,21 @@ export function AppSidebar({
                           >
                             <Icon className="size-4 shrink-0" aria-hidden="true" />
                             <span className="truncate">{label}</span>
+                            {hasReviewBadge && (
+                              <span className="sr-only">
+                                {`, ${pendingReviewCount} nota perlu ditinjau`}
+                              </span>
+                            )}
                           </Link>
                         </SidebarMenuButton>
-                        {key === "review" &&
-                          typeof pendingReviewCount === "number" &&
-                          pendingReviewCount > 0 && (
-                            <SidebarMenuBadge className="rounded-full bg-danger px-1.5 text-[11px] font-semibold tabular-nums text-white">
-                              {pendingReviewCount > 99 ? "99+" : pendingReviewCount}
-                            </SidebarMenuBadge>
-                          )}
+                        {hasReviewBadge && (
+                          <SidebarMenuBadge
+                            aria-hidden="true"
+                            className="right-2 h-5 min-w-5 -translate-y-1/2 rounded-full bg-danger px-1.5 text-[11px] leading-none font-semibold tabular-nums text-destructive-foreground peer-hover/menu-button:text-destructive-foreground peer-data-[active=true]/menu-button:text-destructive-foreground peer-data-[size=default]/menu-button:top-1/2"
+                          >
+                            {pendingReviewCount > 99 ? "99+" : pendingReviewCount}
+                          </SidebarMenuBadge>
+                        )}
                       </SidebarMenuItem>
                     );
                   })}

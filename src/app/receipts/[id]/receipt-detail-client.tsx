@@ -496,7 +496,8 @@ export function ReceiptDetailClient({
       {/* Tombol Aksi Keputusan — menempel di bawah pada ponsel (DESIGN.md §2) */}
       {!isPeriodLocked &&
         (receipt.status === "needs_review" ||
-          receipt.status === "auto_recorded") && (
+          receipt.status === "auto_recorded" ||
+          receipt.status === "failed") && (
           <section
             aria-label="Keputusan nota"
             className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 p-3 shadow-lg backdrop-blur-sm lg:static lg:z-auto lg:rounded-xl lg:border lg:bg-card lg:p-4 lg:shadow-none"
@@ -555,6 +556,27 @@ export function ReceiptDetailClient({
                     <span>Tolak</span>
                   </Button>
                 </div>
+              </div>
+            ) : receipt.status === "failed" ? (
+              <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-3 lg:max-w-none">
+                <p className="text-xs text-muted-foreground">
+                  Nota ini gagal diproses. Anda dapat melengkapi data lewat
+                  Koreksi Data atau menolaknya agar tercatat di jejak audit.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isPending}
+                  onClick={() => {
+                    setDecisionError(null);
+                    setActiveAction("reject");
+                  }}
+                  className="gap-1.5 border-danger/30 bg-danger-bg text-danger hover:bg-red-100 hover:text-danger"
+                >
+                  <XCircle className="size-3.5" aria-hidden="true" />
+                  <span>Tolak</span>
+                </Button>
               </div>
             ) : (
               <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-3 lg:max-w-none">

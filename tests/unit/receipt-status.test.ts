@@ -20,6 +20,7 @@ describe("receipt status state machine", () => {
       ["extracting", "flag_for_review", "needs_review"],
       ["extracting", "mark_failed", "failed"],
       ["failed", "retry_extraction", "extracting"],
+      ["failed", "reject", "rejected"],
       ["needs_clarification", "auto_record", "auto_recorded"],
       ["needs_clarification", "flag_for_review", "needs_review"],
       ["needs_clarification", "retry_extraction", "extracting"],
@@ -41,6 +42,7 @@ describe("receipt status state machine", () => {
       ["rejected", "approve"],
       ["received", "approve"],
       ["auto_recorded", "approve"],
+      ["failed", "approve"],
     ];
 
     for (const [fromStatus, action] of invalidCases) {

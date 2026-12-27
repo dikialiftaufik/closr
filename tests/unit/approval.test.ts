@@ -95,6 +95,33 @@ describe("canMemberDecideReceipt - AUDIT_RULES §5 matrix", () => {
     }
   });
 
+  it("allows Finance or Owner to reject a failed receipt with a reason, but not approve it", () => {
+    const rejectRes = canMemberDecideReceipt({
+      actorRole: "finance",
+      actorPhone: "628111111111",
+      staffPhone: "628222222222",
+      currentStatus: "failed",
+      action: "reject",
+      hasOverBudgetFinding: false,
+      reason: "Foto uji coba tidak valid",
+    });
+    expect(rejectRes.allowed).toBe(true);
+    if (rejectRes.allowed) {
+      expect(rejectRes.nextStatus).toBe("rejected");
+    }
+
+    const approveRes = canMemberDecideReceipt({
+      actorRole: "owner",
+      actorPhone: "628111111111",
+      staffPhone: "628222222222",
+      currentStatus: "failed",
+      action: "approve",
+      hasOverBudgetFinding: false,
+      reason: "Setujui langsung",
+    });
+    expect(approveRes.allowed).toBe(false);
+  });
+
   it("rejects invalid status transitions", () => {
     const res = canMemberDecideReceipt({
       actorRole: "owner",

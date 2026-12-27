@@ -37,6 +37,7 @@ const ALLOWED_TRANSITIONS: Record<
   },
   failed: {
     retry_extraction: "extracting",
+    reject: "rejected",
   },
   needs_clarification: {
     retry_extraction: "extracting",
