@@ -267,8 +267,8 @@ export default async function ClosingPage({
       pendingReviewCount={reviewCountRes.count ?? 0}
     >
       <PageHeader
-        title="Tutup Buku & Penguncian Periode"
-        description="Pastikan seluruh nota, mutasi rekening, dan invoice pada periode berjalan sudah bersih, lalu tutup periode agar data terkunci."
+        title="Tutup Buku"
+        description="Pastikan semua nota, mutasi rekening, dan invoice periode ini sudah beres sebelum mengunci buku."
       />
 
       <PeriodClosingPanel

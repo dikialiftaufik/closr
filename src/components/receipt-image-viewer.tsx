@@ -101,7 +101,7 @@ export function ReceiptImageViewer({
             alt={alt}
             className={`${maxHeightClass} w-auto max-w-full rounded-lg object-contain shadow-xs transition-opacity duration-150 group-hover:opacity-95`}
           />
-          <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-md bg-foreground/80 px-2.5 py-1 text-[11px] font-medium text-background shadow-sm backdrop-blur-xs">
+          <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-md bg-foreground/80 px-2.5 py-1 text-xs font-medium text-background shadow-sm backdrop-blur-xs">
             <Maximize2 className="h-3 w-3" aria-hidden="true" />
             Perbesar
           </span>

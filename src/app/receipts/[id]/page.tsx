@@ -302,7 +302,7 @@ export default async function ReceiptDetailPage({
                     : "Foto Nota Asli"}
               </span>
               {signedImageUrl && (
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   Tautan aman (5 menit)
                 </span>
               )}
@@ -356,7 +356,7 @@ export default async function ReceiptDetailPage({
                   <div>
                     <dt className="text-muted-foreground">Vendor</dt>
                     <dd className="font-medium text-foreground">
-                      {duplicateReceipt.vendors?.name ?? "—"}
+                      {duplicateReceipt.vendors?.name ?? "-"}
                     </dd>
                   </div>
                   <div>
@@ -364,7 +364,7 @@ export default async function ReceiptDetailPage({
                     <dd className="font-semibold tabular-nums text-foreground">
                       {duplicateReceipt.total_amount !== null
                         ? formatRupiah(Number(duplicateReceipt.total_amount))
-                        : "—"}
+                        : "-"}
                     </dd>
                   </div>
                   <div>
@@ -372,13 +372,13 @@ export default async function ReceiptDetailPage({
                     <dd className="font-medium text-foreground">
                       {duplicateReceipt.doc_date
                         ? formatDateId(duplicateReceipt.doc_date)
-                        : "—"}
+                        : "-"}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">No. Nota</dt>
                     <dd className="font-medium text-foreground">
-                      {duplicateReceipt.receipt_number ?? "—"}
+                      {duplicateReceipt.receipt_number ?? "-"}
                     </dd>
                   </div>
                 </dl>
@@ -558,7 +558,7 @@ export default async function ReceiptDetailPage({
                         {log.reason && (
                           <p className="text-foreground/85">{log.reason}</p>
                         )}
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           {formatDateTimeId(log.created_at)}
                         </p>
                       </li>

@@ -322,13 +322,13 @@ export function BudgetManager({
                         <CardTitle className="text-base">
                           {item.costCenterName}
                         </CardTitle>
-                        <Badge variant="outline" className="text-[11px]">
+                        <Badge variant="outline" className="text-xs">
                           {item.costCenterType === "villa" ? "Vila" : "Trip"}
                         </Badge>
                         <Badge
                           variant="outline"
                           className={cn(
-                            "text-[11px]",
+                            "text-xs",
                             STATUS_BADGE_CLASS[item.statusLevel],
                           )}
                         >
@@ -585,9 +585,9 @@ export function BudgetManager({
             {editingBudget && (
               <DialogDescription>
                 {editingBudget.costCenterCode} · {editingBudget.costCenterName}{" "}
-                — Kategori{" "}
+                (Kategori{" "}
                 <span className="capitalize">{editingBudget.category}</span>
-                {editingBudget.month ? ` (${editingBudget.month})` : ""}
+                {editingBudget.month ? `, ${editingBudget.month}` : ""})
               </DialogDescription>
             )}
           </DialogHeader>

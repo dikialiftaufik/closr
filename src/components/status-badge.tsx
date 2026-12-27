@@ -15,15 +15,15 @@ export const RECEIPT_STATUS_LABELS: Record<ReceiptStatus, string> = {
 };
 
 const STATUS_STYLES: Record<ReceiptStatus, string> = {
-  received: "border-border bg-muted text-muted-foreground",
-  extracting: "border-primary/20 bg-accent text-primary",
-  auto_recorded: "border-success/25 bg-success-bg text-success",
-  needs_clarification: "border-warning/25 bg-warning-bg text-warning",
-  needs_review: "border-warning/30 bg-warning-bg text-warning",
-  approved: "border-success/25 bg-success-bg text-success",
-  rejected: "border-danger/25 bg-danger-bg text-danger",
-  revision_requested: "border-warning/25 bg-warning-bg text-warning",
-  failed: "border-danger/25 bg-danger-bg text-danger",
+  received: "border-border bg-surface-subtle text-muted-foreground",
+  extracting: "border-info-border bg-info-bg text-info",
+  auto_recorded: "border-success-border bg-success-bg text-success",
+  needs_clarification: "border-warning-border bg-warning-bg text-warning",
+  needs_review: "border-warning-border bg-warning-bg text-warning",
+  approved: "border-success-border bg-success-bg text-success",
+  rejected: "border-danger-border bg-danger-bg text-danger",
+  revision_requested: "border-warning-border bg-warning-bg text-warning",
+  failed: "border-danger-border bg-danger-bg text-danger",
 };
 
 export function StatusBadge({

@@ -1,3 +1,4 @@
+import Image from "next/image";
 import {
   CheckCircle2,
   FileSpreadsheet,
@@ -38,18 +39,18 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <main className="grid min-h-screen bg-background lg:grid-cols-2">
       <section className="flex flex-col justify-center px-5 py-10 sm:px-10 lg:px-14">
         <div className="mx-auto flex w-full max-w-md flex-col gap-6">
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
-              <ShieldCheck className="size-5" aria-hidden="true" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-lg font-semibold tracking-tight text-foreground">
-                Closr
-              </span>
-              <span className="text-xs text-muted-foreground">
-                Pencatatan Nota &amp; Audit Kas
-              </span>
-            </div>
+          <div className="flex flex-col items-start gap-2">
+            <Image
+              src="/logo-primary-closr.webp"
+              alt="Closr"
+              width={135}
+              height={36}
+              priority
+              className="h-9 w-auto select-none object-contain"
+            />
+            <span className="text-xs font-medium text-muted-foreground">
+              Pencatatan Nota &amp; Audit Kas
+            </span>
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -58,11 +59,11 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             </h1>
             <p className="text-sm text-muted-foreground">
               Gunakan akun Admin Keuangan atau Pemilik Usaha. Staf lapangan
-              tidak perlu masuk ke sini — cukup kirim foto nota lewat chat.
+              tidak perlu masuk ke sini, cukup kirim foto nota lewat chat.
             </p>
           </div>
 
-          <Card className="rounded-2xl border-border bg-card shadow-2xs">
+          <Card className="rounded-xl border-border bg-card py-0 shadow-card">
             <CardContent className="p-6">
               <LoginForm nextPath={params.next} />
             </CardContent>
@@ -128,8 +129,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         </div>
 
         <p className="relative z-10 text-xs text-white/70">
-          Keputusan tetap di tangan manusia — sistem membantu memeriksa dan
-          menjelaskan alasannya.
+          Keputusan tetap di tangan tim kamu. Sistem hanya membantu memeriksa
+          dan menjelaskan alasannya.
         </p>
       </aside>
     </main>

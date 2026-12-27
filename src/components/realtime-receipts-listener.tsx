@@ -46,7 +46,7 @@ export function RealtimeReceiptsListener({
         },
         (payload) => {
           if (payload.eventType === "INSERT") {
-            toast.info("Nota baru masuk — data diperbarui otomatis.");
+            toast.info("Nota baru masuk. Data sudah diperbarui otomatis.");
           }
           scheduleRefresh();
         },

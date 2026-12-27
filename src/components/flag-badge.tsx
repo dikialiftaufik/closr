@@ -13,17 +13,17 @@ const FLAG_CONFIG: Record<
 > = {
   green: {
     label: "Aman",
-    className: "border-success/25 bg-success-bg text-success hover:bg-success-bg",
+    className: "border-success-border bg-success-bg text-success hover:bg-success-bg",
     Icon: CheckCircle2,
   },
   yellow: {
     label: "Perlu Cek",
-    className: "border-warning/25 bg-warning-bg text-warning hover:bg-warning-bg",
+    className: "border-warning-border bg-warning-bg text-warning hover:bg-warning-bg",
     Icon: AlertTriangle,
   },
   red: {
     label: "Risiko Tinggi",
-    className: "border-danger/25 bg-danger-bg text-danger hover:bg-danger-bg",
+    className: "border-danger-border bg-danger-bg text-danger hover:bg-danger-bg",
     Icon: OctagonAlert,
   },
 };

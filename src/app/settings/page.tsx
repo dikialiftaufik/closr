@@ -66,7 +66,7 @@ export default async function SettingsPage() {
     >
       <PageHeader
         title="Pengaturan Perusahaan"
-        description="Kelola staf lapangan, daftar trip/vila, harga acuan, ambang audit, serta lihat daftar pengguna dan kode akun (COA)."
+        description="Atur staf lapangan, trip atau vila, harga acuan, ambang audit, dan kode akun (COA)."
       />
 
       <SettingsManager

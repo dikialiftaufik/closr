@@ -6,8 +6,8 @@ import { cn } from "@/lib/utils";
 type StatTone = "default" | "primary" | "success" | "warning" | "danger";
 
 const ICON_TONE: Record<StatTone, string> = {
-  default: "bg-muted text-muted-foreground",
-  primary: "bg-accent text-primary",
+  default: "bg-surface-subtle text-muted-foreground",
+  primary: "bg-accent text-accent-foreground",
   success: "bg-success-bg text-success",
   warning: "bg-warning-bg text-warning",
   danger: "bg-danger-bg text-danger",
@@ -43,9 +43,8 @@ export function StatCard({
   const inner = (
     <div
       className={cn(
-        "group relative flex h-full flex-col justify-between gap-3 rounded-xl border border-border bg-card p-5 transition-colors duration-150",
-        href &&
-          "hover:border-primary/40 hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring",
+        "group relative flex h-full flex-col justify-between gap-3 rounded-xl border border-border bg-card p-5 shadow-card transition-[border-color,box-shadow] duration-150",
+        href && "hover:border-border-strong hover:shadow-card-hover",
         className,
       )}
     >
@@ -55,7 +54,7 @@ export function StatCard({
         </span>
         <span
           className={cn(
-            "flex size-8 shrink-0 items-center justify-center rounded-lg",
+            "flex size-9 shrink-0 items-center justify-center rounded-lg",
             ICON_TONE[tone],
           )}
         >
@@ -65,7 +64,7 @@ export function StatCard({
       <div className="flex flex-col gap-1">
         <p
           className={cn(
-            "text-2xl font-bold tracking-tight tabular-nums",
+            "text-[1.75rem] leading-[1.2] font-bold tracking-tight tabular-nums",
             VALUE_TONE[tone],
           )}
         >
@@ -73,7 +72,7 @@ export function StatCard({
         </p>
         {helper && (
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">{helper}</p>
+            <p className="text-[0.8125rem] leading-5 text-muted-foreground">{helper}</p>
             {href && (
               <ArrowUpRight
                 className="size-3.5 shrink-0 text-muted-foreground/60 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary"

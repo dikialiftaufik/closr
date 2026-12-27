@@ -270,7 +270,7 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
           <CardTitle className="text-base">Unggah Template Excel (.xlsx)</CardTitle>
           <CardDescription>
             Maksimal ukuran file 2 MB. Bisa memakai penanda{" "}
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
               {"{{field}}"}
             </code>{" "}
             atau baris header kolom biasa untuk dipetakan.
@@ -439,7 +439,7 @@ export function TemplateManager({ initialTemplates }: TemplateManagerProps) {
                                       variant="secondary"
                                       className="gap-1.5 rounded-md border border-border px-2.5 py-1 font-normal"
                                     >
-                                      <code className="font-mono text-[11px] font-semibold text-primary">
+                                      <code className="font-mono text-xs font-semibold text-primary">
                                         {`{{${placeholder}}}`}
                                       </code>
                                       {label && (

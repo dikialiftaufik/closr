@@ -204,7 +204,7 @@ export function PeriodClosingPanel({
               <div className="flex flex-col gap-0.5">
                 <p className="text-sm font-semibold text-foreground">
                   {isReadyToClose
-                    ? `Semua daftar periksa ${monthLabel} bersih — siap ditutup`
+                    ? `Semua daftar periksa ${monthLabel} sudah bersih dan siap ditutup`
                     : `Masih ada item di ${monthLabel} yang perlu diselesaikan sebelum tutup periode`}
                 </p>
                 <p className="text-xs text-muted-foreground">

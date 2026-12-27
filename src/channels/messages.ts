@@ -29,7 +29,7 @@ function formatCostCenterBullets(
     const isAssigned =
       Boolean(assignedCostCenterId) && cc.id === assignedCostCenterId;
     const suffix = isAssigned ? " · penugasan aktif" : "";
-    return `• ${cc.code} — ${cc.name} (${kind}${suffix})`;
+    return `• ${cc.code} - ${cc.name} (${kind}${suffix})`;
   });
 }
 
@@ -114,20 +114,20 @@ export const BOT_MESSAGES = {
       "",
       "📝 Catat Pengeluaran",
       "• Kirim foto nota, PDF, atau voice note langsung ke chat ini",
-      "• /voice — catat lewat teks atau lihat panduan voice note",
+      "• /voice: catat lewat teks atau lihat panduan voice note",
       "",
       "🔍 Cek Nota & Trip",
-      "• /trip — lihat daftar kode trip/vila aktif",
-      "• /status — cek status 5 nota terakhirmu",
-      "• /summary — ringkasan pengeluaran & notamu",
+      "• /trip: lihat daftar kode trip/vila aktif",
+      "• /status: cek status 5 nota terakhirmu",
+      "• /summary: ringkasan pengeluaran & notamu",
       "",
       "📊 Keuangan & Laporan (Tim Keuangan)",
-      "• /invoice — cek ringkasan status invoice",
-      "• /report — ringkasan & info ekspor laporan",
-      "• /close — cek status tutup buku bulanan",
+      "• /invoice: cek ringkasan status invoice",
+      "• /report: ringkasan & info ekspor laporan",
+      "• /close: cek status tutup buku bulanan",
       "",
       "💡 Panduan",
-      "• /tips — tips biar nota langsung kebaca akurat",
+      "• /tips: tips biar nota langsung kebaca akurat",
       "",
       "Kalau ada kendala atau butuh bantuan tim langsung, tinggal hubungi admin keuangan ya.",
     ].join("\n"),
@@ -141,7 +141,7 @@ export const BOT_MESSAGES = {
     "• Foto nota: pastikan seluruh kertas masuk frame (dari nama toko sampai total bawah), cukup terang, dan nggak blur/miring.",
     "• Nota digital: langsung kirim file PDF-nya aja biar makin tajam (maks. 10 MB).",
     "• Voice note / teks: sebutkan nama tempat, nominal, dan kode trip/vila. Contoh: /voice Bensin 150rb SPBU Kuta BALI-012.",
-    "• Lupa tulis kode trip/vila? Tenang, nanti saya tanya balik—kamu tinggal balas kodenya aja.",
+    "• Lupa tulis kode trip/vila? Tenang, nanti saya tanya balik dan kamu tinggal balas kodenya aja.",
   ].join("\n"),
 
   voiceGuide: [
@@ -199,7 +199,7 @@ export const BOT_MESSAGES = {
       const datePart = item.docDate ? formatDateId(item.docDate) : "Tanggal -";
       const amountPart =
         item.totalAmount !== null ? formatRupiah(item.totalAmount) : "Nominal -";
-      return `${idx + 1}. ${datePart} · ${amountPart} — ${STAFF_SAFE_STATUS_LABELS[item.status]}`;
+      return `${idx + 1}. ${datePart} · ${amountPart} (${STAFF_SAFE_STATUS_LABELS[item.status]})`;
     });
     return ["🧾 Status nota terakhirmu:", ...lines].join("\n");
   },

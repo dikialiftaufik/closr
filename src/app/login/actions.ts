@@ -33,7 +33,7 @@ export async function signInAction(
 
   if (!parsed.success) {
     return {
-      error: parsed.error.issues[0]?.message ?? "Periksa kembali email dan kata sandi Anda.",
+      error: parsed.error.issues[0]?.message ?? "Periksa kembali email dan kata sandi kamu.",
     };
   }
 

@@ -402,7 +402,7 @@ export function ReconciliationClient({
             <span>Saran Pasangan</span>
             <Badge
               variant="secondary"
-              className="ml-1 rounded-full px-1.5 py-0 text-[11px] tabular-nums"
+              className="ml-1 rounded-full px-1.5 py-0 text-xs tabular-nums"
             >
               {totalSuggestionsCount}
             </Badge>
@@ -411,7 +411,7 @@ export function ReconciliationClient({
             <span>Mutasi Bank</span>
             <Badge
               variant="secondary"
-              className="ml-1 rounded-full px-1.5 py-0 text-[11px] tabular-nums"
+              className="ml-1 rounded-full px-1.5 py-0 text-xs tabular-nums"
             >
               {suggestions.unmatchedBankTxnIds.length}
             </Badge>
@@ -420,7 +420,7 @@ export function ReconciliationClient({
             <span>Sudah Cocok</span>
             <Badge
               variant="secondary"
-              className="ml-1 rounded-full px-1.5 py-0 text-[11px] tabular-nums"
+              className="ml-1 rounded-full px-1.5 py-0 text-xs tabular-nums"
             >
               {matches.length}
             </Badge>
@@ -547,12 +547,12 @@ export function ReconciliationClient({
                         aria-hidden="true"
                       />
                       <CardTitle className="text-base">
-                        Kandidat Ganda — Perlu Pilihan Manual
+                        Beberapa Kandidat Cocok, Pilih Manual
                       </CardTitle>
                     </div>
                     <CardDescription>
                       Ada lebih dari satu kandidat dengan nominal sama. Sistem
-                      tidak memilih sendiri; silakan pilih pasangan yang benar.
+                      tidak memilih otomatis, jadi pilih pasangan yang sesuai.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="flex flex-col gap-4 pt-1">

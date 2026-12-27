@@ -167,7 +167,7 @@ export default async function AuditLogsPage({
     >
       <PageHeader
         title="Jejak Audit"
-        description="Catatan perubahan dan keputusan yang bersifat baca-saja (tidak dapat diubah atau dihapus). Menampilkan maksimal 100 aktivitas terbaru."
+        description="Riwayat perubahan dan keputusan yang tidak bisa diubah atau dihapus. Menampilkan 100 aktivitas terbaru."
         actions={
           <Badge variant="secondary" className="tabular-nums">
             {logs.length} catatan ditampilkan
@@ -317,7 +317,7 @@ export default async function AuditLogsPage({
                           <Badge className={getActionBadgeClass(log.action)}>
                             {ACTION_LABELS[log.action] ?? log.action}
                           </Badge>
-                          <span className="font-mono text-[11px] text-muted-foreground">
+                          <span className="font-mono text-xs text-muted-foreground">
                             {log.action}
                           </span>
                         </div>
@@ -328,19 +328,19 @@ export default async function AuditLogsPage({
                           {log.entity_type === "receipt" ? (
                             <Link
                               href={`/receipts/${log.entity_id}`}
-                              className="font-mono text-[11px] font-medium text-primary hover:underline"
+                              className="font-mono text-xs font-medium text-primary hover:underline"
                             >
                               #{shortEntityId}
                             </Link>
                           ) : (
-                            <span className="font-mono text-[11px] text-muted-foreground">
+                            <span className="font-mono text-xs text-muted-foreground">
                               #{shortEntityId}
                             </span>
                           )}
                         </div>
                       </TableCell>
                       <TableCell className="max-w-xs whitespace-normal px-4 py-3 text-xs text-foreground/85">
-                        {log.reason ?? "—"}
+                        {log.reason ?? "-"}
                       </TableCell>
                       <TableCell className="whitespace-normal px-4 py-3 text-xs">
                         {hasPayload ? (
@@ -348,7 +348,7 @@ export default async function AuditLogsPage({
                             <summary className="cursor-pointer font-medium text-primary hover:underline">
                               Lihat detail
                             </summary>
-                            <div className="mt-2 flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-2.5 text-[11px]">
+                            <div className="mt-2 flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-2.5 text-xs">
                               {log.before !== null && (
                                 <div className="flex flex-col gap-0.5">
                                   <p className="font-semibold text-muted-foreground">
@@ -372,7 +372,7 @@ export default async function AuditLogsPage({
                             </div>
                           </details>
                         ) : (
-                          <span className="text-muted-foreground">—</span>
+                          <span className="text-muted-foreground">-</span>
                         )}
                       </TableCell>
                     </TableRow>

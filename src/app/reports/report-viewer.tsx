@@ -267,7 +267,7 @@ export function ReportViewer({
                 <option value="">Semua Trip &amp; Vila</option>
                 {costCenters.map((cc) => (
                   <option key={cc.id} value={cc.id}>
-                    {cc.code} — {cc.name}
+                    {cc.code} - {cc.name}
                   </option>
                 ))}
               </select>

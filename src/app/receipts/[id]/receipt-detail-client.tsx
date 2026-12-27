@@ -84,7 +84,7 @@ const ACTION_META: Record<
   reject: {
     title: "Tolak Nota",
     description:
-      "Nota yang ditolak tidak dihapus — statusnya tercatat sebagai Ditolak di jejak audit.",
+      "Nota yang ditolak tidak dihapus, melainkan dicatat sebagai Ditolak di jejak audit.",
     confirmLabel: "Konfirmasi Tolak",
     placeholder: "Contoh: Nota ganda dengan pengajuan kemarin",
     buttonClass: "bg-danger text-white hover:bg-danger/90",
@@ -284,13 +284,13 @@ export function ReceiptDetailClient({
               <div>
                 <dt className="text-xs text-muted-foreground">Nomor Nota</dt>
                 <dd className="mt-0.5 font-medium text-foreground">
-                  {receipt.receiptNumber ?? "—"}
+                  {receipt.receiptNumber ?? "-"}
                 </dd>
               </div>
               <div>
                 <dt className="text-xs text-muted-foreground">Tanggal Nota</dt>
                 <dd className="mt-0.5 font-medium text-foreground">
-                  {receipt.docDate ? formatDateId(receipt.docDate) : "—"}
+                  {receipt.docDate ? formatDateId(receipt.docDate) : "-"}
                 </dd>
               </div>
               <div>
@@ -298,7 +298,7 @@ export function ReceiptDetailClient({
                 <dd className="mt-0.5 text-base font-semibold tabular-nums text-foreground">
                   {receipt.totalAmount !== null
                     ? formatRupiah(receipt.totalAmount)
-                    : "—"}
+                    : "-"}
                 </dd>
               </div>
               <div>
@@ -306,13 +306,13 @@ export function ReceiptDetailClient({
                 <dd className="mt-0.5 font-medium text-foreground">
                   {matchedCostCenter
                     ? `${matchedCostCenter.code} · ${matchedCostCenter.name}`
-                    : "—"}
+                    : "-"}
                 </dd>
               </div>
               <div>
                 <dt className="text-xs text-muted-foreground">Kategori</dt>
                 <dd className="mt-0.5 font-medium capitalize text-foreground">
-                  {receipt.category ?? "—"}
+                  {receipt.category ?? "-"}
                 </dd>
               </div>
               <div>
@@ -320,7 +320,7 @@ export function ReceiptDetailClient({
                 <dd className="mt-0.5 font-medium text-foreground">
                   {receipt.paymentMethod
                     ? PAYMENT_METHOD_LABELS[receipt.paymentMethod]
-                    : "—"}
+                    : "-"}
                 </dd>
               </div>
             </dl>
@@ -401,10 +401,10 @@ export function ReceiptDetailClient({
                     onChange={(e) => setCostCenterId(e.target.value)}
                     className={selectClass}
                   >
-                    <option value="">— Belum dipilih —</option>
+                    <option value="">Belum dipilih</option>
                     {costCenters.map((cc) => (
                       <option key={cc.id} value={cc.id}>
-                        {cc.code} — {cc.name}
+                        {cc.code} - {cc.name}
                       </option>
                     ))}
                   </select>
@@ -434,7 +434,7 @@ export function ReceiptDetailClient({
                     onChange={(e) => setPaymentMethod(e.target.value)}
                     className={selectClass}
                   >
-                    <option value="">— Pilih metode —</option>
+                    <option value="">Pilih metode pembayaran</option>
                     <option value="cash">Tunai</option>
                     <option value="transfer">Transfer Bank</option>
                     <option value="card">Kartu</option>
@@ -560,7 +560,7 @@ export function ReceiptDetailClient({
             ) : receipt.status === "failed" ? (
               <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-3 lg:max-w-none">
                 <p className="text-xs text-muted-foreground">
-                  Nota ini gagal diproses. Anda dapat melengkapi data lewat
+                  Nota ini gagal diproses. Kamu bisa melengkapi datanya lewat
                   Koreksi Data atau menolaknya agar tercatat di jejak audit.
                 </p>
                 <Button

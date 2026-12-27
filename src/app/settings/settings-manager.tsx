@@ -406,15 +406,15 @@ export function SettingsManager({
                           {s.phone}
                         </TableCell>
                         <TableCell className="px-4 py-3 tabular-nums text-muted-foreground">
-                          {s.telegram_user_id ?? "—"}
+                          {s.telegram_user_id ?? "-"}
                         </TableCell>
                         <TableCell className="px-4 py-3 text-foreground/85">
                           {s.active_cost_center_id ? (
                             <Badge variant="outline" className="font-mono text-xs">
-                              {ccCodeMap.get(s.active_cost_center_id) ?? "—"}
+                              {ccCodeMap.get(s.active_cost_center_id) ?? "-"}
                             </Badge>
                           ) : (
-                            "—"
+                            "-"
                           )}
                         </TableCell>
                         <TableCell className="px-4 py-3">
@@ -486,7 +486,7 @@ export function SettingsManager({
                           {m.full_name}
                         </TableCell>
                         <TableCell className="px-4 py-3 tabular-nums text-muted-foreground">
-                          {m.phone ?? "—"}
+                          {m.phone ?? "-"}
                         </TableCell>
                         <TableCell className="px-4 py-3 text-right">
                           <Badge
@@ -583,7 +583,7 @@ export function SettingsManager({
                         </TableCell>
                         <TableCell className="px-4 py-3 tabular-nums text-muted-foreground">
                           {cc.start_date && cc.end_date
-                            ? `${formatDateId(cc.start_date)} – ${formatDateId(cc.end_date)}`
+                            ? `${formatDateId(cc.start_date)} s.d. ${formatDateId(cc.end_date)}`
                             : "Bulanan / Berjalan"}
                         </TableCell>
                         <TableCell className="px-4 py-3 text-right">
@@ -978,10 +978,10 @@ export function SettingsManager({
                 onChange={(e) => setStaffCostCenterId(e.target.value)}
                 className="h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
-                <option value="">— Tanpa penugasan tetap —</option>
+                <option value="">Tanpa penugasan tetap</option>
                 {costCenters.map((cc) => (
                   <option key={cc.id} value={cc.id}>
-                    {cc.code} — {cc.name}
+                    {cc.code} - {cc.name}
                   </option>
                 ))}
               </select>

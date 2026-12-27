@@ -67,7 +67,7 @@ export async function requireMember(
   }
 
   if (allowedRoles && !allowedRoles.includes(context.member.role)) {
-    throw new Error("Akses ditolak: peran Anda tidak memiliki izin untuk tindakan ini.");
+    throw new Error("Akses ditolak. Peran akun ini tidak memiliki izin untuk tindakan tersebut.");
   }
 
   return context;

@@ -5,9 +5,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Closr — Pencatatan Nota & Audit Kas",
+  title: "Closr | Pencatatan Nota & Audit Kas",
   description:
-    "AI agent yang mengubah foto nota dari chat menjadi data teraudit untuk tour operator dan pengelola vila.",
+    "Ubah foto nota dari chat menjadi data keuangan teraudit untuk tour operator dan pengelola vila.",
 };
 
 export default function RootLayout({

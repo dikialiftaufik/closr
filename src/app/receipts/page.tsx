@@ -408,7 +408,7 @@ export default async function ReceiptsPage({
                         <TableCell className="whitespace-nowrap px-4 text-muted-foreground">
                           {receipt.doc_date
                             ? formatDateId(receipt.doc_date)
-                            : "—"}
+                            : "-"}
                         </TableCell>
                         <TableCell className="px-4 font-medium">
                           <Link
@@ -419,7 +419,7 @@ export default async function ReceiptsPage({
                           </Link>
                         </TableCell>
                         <TableCell className="whitespace-nowrap px-4 text-muted-foreground">
-                          {receipt.receipt_number ?? "—"}
+                          {receipt.receipt_number ?? "-"}
                         </TableCell>
                         <TableCell className="whitespace-nowrap px-4 text-muted-foreground">
                           {receipt.cost_centers ? (
@@ -427,11 +427,11 @@ export default async function ReceiptsPage({
                               {receipt.cost_centers.code}
                             </span>
                           ) : (
-                            "—"
+                            "-"
                           )}
                         </TableCell>
                         <TableCell className="px-4 capitalize text-muted-foreground">
-                          {receipt.category ?? "—"}
+                          {receipt.category ?? "-"}
                         </TableCell>
                         <TableCell className="whitespace-nowrap px-4">
                           <FlagBadge flag={receipt.flag} />
@@ -442,7 +442,7 @@ export default async function ReceiptsPage({
                         <TableCell className="whitespace-nowrap px-4 text-right font-medium tabular-nums text-foreground">
                           {receipt.total_amount !== null
                             ? formatRupiah(Number(receipt.total_amount))
-                            : "—"}
+                            : "-"}
                         </TableCell>
                         <TableCell className="whitespace-nowrap px-4 text-right">
                           <Button

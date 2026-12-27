@@ -55,7 +55,7 @@ export default async function ReportsPage() {
     >
       <PageHeader
         title="Laporan Keuangan"
-        description="Pilih template bawaan atau template perusahaan yang sudah disetujui, saring menurut periode dan trip atau vila, lalu pratinjau sebelum mengunduh."
+        description="Pilih template, atur periode dan trip atau vila, lalu lihat pratinjau sebelum mengunduh."
         actions={
           <Button variant="outline" size="sm" asChild>
             <Link href="/templates">

@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { Fragment } from "react";
-import { ClipboardCheck } from "lucide-react";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -11,11 +10,12 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import type { MemberRole } from "@/db/types";
 import { CommandPalette } from "./command-palette";
 import { NAV_BY_KEY, type NavKey } from "./nav-config";
+import { UserMenu } from "./user-menu";
 
 export interface BreadcrumbTrailItem {
   label: string;
@@ -24,14 +24,20 @@ export interface BreadcrumbTrailItem {
 
 interface SiteHeaderProps {
   activeNav: NavKey;
-  pendingReviewCount?: number;
   breadcrumbs?: BreadcrumbTrailItem[];
+  organizationName: string;
+  userFullName: string;
+  userEmail: string;
+  userRole: MemberRole;
 }
 
 export function SiteHeader({
   activeNav,
-  pendingReviewCount,
   breadcrumbs,
+  organizationName,
+  userFullName,
+  userEmail,
+  userRole,
 }: SiteHeaderProps) {
   const currentNav = NAV_BY_KEY[activeNav];
   const trail: BreadcrumbTrailItem[] =
@@ -40,7 +46,7 @@ export function SiteHeader({
       : [{ label: currentNav.label }];
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/90 px-4 backdrop-blur-sm sm:px-6">
+    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur-sm sm:px-6">
       <div className="flex min-w-0 items-center gap-2">
         <SidebarTrigger className="-ml-1 size-8" aria-label="Buka atau tutup sidebar" />
         <Separator orientation="vertical" className="mr-1 h-4" />
@@ -81,26 +87,15 @@ export function SiteHeader({
         </Breadcrumb>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
         <CommandPalette />
-        {activeNav !== "review" &&
-          typeof pendingReviewCount === "number" &&
-          pendingReviewCount > 0 && (
-            <Button
-              asChild
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1.5 rounded-lg border-danger/30 bg-danger-bg/70 px-2.5 text-xs font-medium text-danger hover:bg-danger-bg hover:text-danger"
-            >
-              <Link href="/review">
-                <ClipboardCheck className="size-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Antrean</span>
-                <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold tabular-nums text-white">
-                  {pendingReviewCount}
-                </span>
-              </Link>
-            </Button>
-          )}
+        <Separator orientation="vertical" className="hidden h-5 sm:block" />
+        <UserMenu
+          organizationName={organizationName}
+          userFullName={userFullName}
+          userEmail={userEmail}
+          userRole={userRole}
+        />
       </div>
     </header>
   );

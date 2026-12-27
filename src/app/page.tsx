@@ -440,7 +440,7 @@ export default async function HomePage() {
                       <TableCell className="whitespace-nowrap px-5 text-muted-foreground">
                         {receipt.doc_date
                           ? formatDateId(receipt.doc_date)
-                          : "—"}
+                          : "-"}
                       </TableCell>
                       <TableCell className="px-5 font-medium">
                         <Link
@@ -451,7 +451,7 @@ export default async function HomePage() {
                         </Link>
                       </TableCell>
                       <TableCell className="whitespace-nowrap px-5 text-muted-foreground">
-                        {receipt.cost_centers?.code ?? "—"}
+                        {receipt.cost_centers?.code ?? "-"}
                       </TableCell>
                       <TableCell className="whitespace-nowrap px-5">
                         <FlagBadge flag={receipt.flag} />
@@ -462,7 +462,7 @@ export default async function HomePage() {
                       <TableCell className="whitespace-nowrap px-5 text-right font-medium tabular-nums text-foreground">
                         {receipt.total_amount !== null
                           ? formatRupiah(Number(receipt.total_amount))
-                          : "—"}
+                          : "-"}
                       </TableCell>
                     </TableRow>
                   ))}

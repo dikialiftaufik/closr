@@ -71,7 +71,7 @@ export default async function ReviewQueuePage() {
     >
       <PageHeader
         title="Antrean Tinjauan"
-        description="Diurutkan dari Risiko Tinggi terlebih dahulu, lalu yang paling lama menunggu keputusan."
+        description="Nota Risiko Tinggi tampil paling atas, diikuti yang paling lama menunggu keputusan."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Badge
@@ -133,7 +133,7 @@ export default async function ReviewQueuePage() {
                         {item.status === "failed" && (
                           <Badge
                             variant="outline"
-                            className="rounded-full border-danger/30 bg-danger-bg text-[11px] font-medium text-danger"
+                            className="rounded-full border-danger/30 bg-danger-bg text-xs font-medium text-danger"
                           >
                             Gagal Ekstraksi AI
                           </Badge>
@@ -141,7 +141,7 @@ export default async function ReviewQueuePage() {
                         {hasOverBudget && (
                           <Badge
                             variant="outline"
-                            className="rounded-full border-danger/30 bg-danger-bg text-[11px] font-medium text-danger"
+                            className="rounded-full border-danger/30 bg-danger-bg text-xs font-medium text-danger"
                           >
                             Perlu Persetujuan Pemilik Usaha
                           </Badge>
@@ -159,7 +159,7 @@ export default async function ReviewQueuePage() {
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                         <span>
                           Tanggal nota:{" "}
-                          {item.doc_date ? formatDateId(item.doc_date) : "—"}
+                          {item.doc_date ? formatDateId(item.doc_date) : "-"}
                         </span>
                         {item.staff?.name && (
                           <span>Pengirim: {item.staff.name}</span>
@@ -179,7 +179,7 @@ export default async function ReviewQueuePage() {
                         <p className="text-lg font-semibold tabular-nums text-foreground">
                           {item.total_amount !== null
                             ? formatRupiah(Number(item.total_amount))
-                            : "—"}
+                            : "-"}
                         </p>
                       </div>
                       <Button asChild size="sm">
@@ -212,7 +212,7 @@ export default async function ReviewQueuePage() {
                         >
                           <Badge
                             variant="outline"
-                            className={`mt-0.5 shrink-0 rounded px-1.5 py-0 font-mono text-[11px] font-semibold ${
+                            className={`mt-0.5 shrink-0 rounded px-1.5 py-0 font-mono text-xs font-semibold ${
                               finding.severity === "red"
                                 ? "border-danger/30 bg-danger-bg text-danger"
                                 : "border-warning/30 bg-warning-bg text-warning"

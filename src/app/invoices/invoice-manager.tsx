@@ -401,7 +401,7 @@ export function InvoiceManager({ costCenters, invoices }: InvoiceManagerProps) {
                   <SelectContent>
                     {costCenters.map((cc) => (
                       <SelectItem key={cc.id} value={cc.id}>
-                        {cc.code} — {cc.name}
+                        {cc.code} - {cc.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
